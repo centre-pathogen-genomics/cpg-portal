@@ -412,8 +412,13 @@ answers 404 `App not available for <platform>`. Build them once per release:
 
 ```
 bash runner/runtime/build.sh                     # runtime/linux-{arm64,amd64}.tar
-bash runner/scripts/build-apps.sh                # apps/mac-{arm64,x64}.zip, apps/linux-x64.zip
-bash runner/scripts/build-apps.sh win-x64        # on a Windows host only
+# Each app must be built on its own OS: the Python sidecar cannot be
+# cross-compiled, and a macOS binary shipped in a Linux app fails at startup
+# with `Syntax error: "(" unexpected`. build-apps.sh refuses a platform for
+# another OS; the release workflow builds each on a matching runner.
+bash runner/scripts/build-apps.sh mac-arm64 mac-x64   # on macOS
+bash runner/scripts/build-apps.sh linux-x64           # on Linux
+bash runner/scripts/build-apps.sh win-x64             # on Windows
 ```
 
 `runner/runtime/build.sh` pins the `condaforge/miniforge3` base image by digest in
