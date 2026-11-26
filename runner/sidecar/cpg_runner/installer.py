@@ -11,6 +11,7 @@ import httpx
 
 from .config import Resources
 from .docker_args import (
+    CONDA_PKGS_VOLUME,
     build_env_create_args,
     build_post_install_args,
     conda_volume_name,
@@ -277,6 +278,18 @@ class Installer:
         )
         returncode = self._run_with_progress(args, "Still installing the environment")
         self._check_cancelled()
+        if returncode != 0 and self._package_cache_corrupt():
+            # libmamba's shared package cache can be left with an empty or
+            # half-written JSON after an interrupted install, and it cannot
+            # recover on its own ("mamba clean -a" is the manual fix). Drop the
+            # cache volume and build the environment again.
+            self._check_cancelled()
+            self._log("Package cache looks corrupt; clearing it and retrying…")
+            self.docker.remove_volume(CONDA_PKGS_VOLUME)
+            returncode = self._run_with_progress(
+                args, "Still installing the environment"
+            )
+            self._check_cancelled()
         if returncode != 0:
             raise self._raise_with_tail("Tool environment installation failed")
         self._log("Tool environment installed.")
@@ -341,6 +354,15 @@ class Installer:
                 # written (read-only data dir, full disk, ...).
                 pass
         self.channel.publish_threadsafe({"type": "log", "line": line})
+
+    def _package_cache_corrupt(self) -> bool:
+        """Whether the last env create failed on a corrupt package cache."""
+        with self._lock:
+            recent = "\n".join(self._recent).lower()
+        return (
+            "json.exception.parse_error" in recent
+            or "package cache may be corrupted" in recent
+        )
 
     def _raise_with_tail(self, message: str) -> RuntimeError:
         """Wrap a failure with the recent install output so the reason is not

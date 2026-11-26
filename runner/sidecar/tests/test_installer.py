@@ -162,6 +162,57 @@ def test_cancelling_a_running_install_cleans_up(tmp_path):
     assert "Installation cancelled." in _lines(installer)
 
 
+class CorruptCacheDocker(FakeDocker):
+    """Fails the first env create the way libmamba does on a corrupt cache."""
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.calls = 0
+        self.package_cache_cleared = False
+
+    def run(self, args, on_line) -> int:
+        self.calls += 1
+        if self.calls == 1:
+            on_line(
+                "critical libmamba [json.exception.parse_error.101] parse error "
+                "at line 1, column 1"
+            )
+            return 1
+        on_line("done")
+        return 0
+
+    def remove_volume(self, name: str) -> int:
+        if name == "cpg-runner-conda-pkgs":
+            self.package_cache_cleared = True
+        return super().remove_volume(name)
+
+
+def test_a_corrupt_package_cache_is_cleared_and_retried(tmp_path):
+    """libmamba cannot recover from a corrupt shared cache itself; the installer
+    must drop it and build the environment again instead of failing."""
+    environment = tmp_path / "environment.yml"
+    environment.write_text("channels: [conda-forge]\ndependencies: []\n")
+    resources = Resources(
+        tool=make_tool(), runner=make_runner(), environment_yml=environment
+    )
+    docker = CorruptCacheDocker()
+    store = StateStore(
+        tmp_path / "data",
+        tool_name="my tool",
+        documents_dir=tmp_path / "docs",
+        default_cpus=1,
+    )
+    installer = Installer(
+        resources=resources, docker=docker, doctor=FakeDoctor(), store=store
+    )
+
+    installer.start()
+    wait_for(store.environment_marker(installer.tool.id).is_file)
+
+    assert docker.calls == 2
+    assert docker.package_cache_cleared
+
+
 def _lines(installer: Installer) -> list[str]:
     return [
         message["line"] for message in installer.channel.history() if "line" in message
