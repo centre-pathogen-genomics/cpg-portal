@@ -723,6 +723,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
                     className="h-14 w-auto shrink-0"
                   />
                   <Button
+                    type="button"
                     variant="ghost"
                     size="icon"
                     aria-label="Global settings"
