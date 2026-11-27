@@ -64,7 +64,8 @@ def read_tools(
 
     One row per tool name, so a stack of versions lists once: the version the
     plain name path serves (the default), or else the earliest one this user
-    can see.
+    can see. Runs belong to a version, so the run count of a name is the total
+    across its versions: a fresh version does not fall off the popular list.
     """
     filters: list[Any] = []
     # Apply enabled filter for non-superusers
@@ -107,22 +108,50 @@ def read_tools(
     )
     count = session.exec(select(func.count()).select_from(one_per_name)).one()
 
-    result: list[tuple[Tool, uuid.UUID | None]]
+    # A run is counted against the version that ran, so the total a name is
+    # ranked and labelled by sums every version of that name.
+    name_run_counts = (
+        select(
+            func.lower(Tool.name).label("name"),
+            func.coalesce(func.sum(Tool.run_count), 0).label("run_count"),
+        )
+        .group_by(func.lower(Tool.name))
+        .subquery()
+    )
+    order_column = (
+        name_run_counts.c.run_count
+        if order_by == ToolsOrderBy.run_count
+        else Tool.created_at
+    )
+
+    result: list[tuple[Tool, int, uuid.UUID | None]]
     if current_user is None:
         # If the user is anonymous, we don't need to join with UserFavouriteToolsLink
         result = [
-            (tool, None)
-            for tool in session.exec(
-                select(Tool)
+            (tool, run_count, None)
+            for tool, run_count in session.exec(
+                select(Tool, name_run_counts.c.run_count)
+                .join(
+                    name_run_counts,
+                    name_run_counts.c.name == func.lower(Tool.name),
+                )
                 .where(Tool.id.in_(select(one_per_name.c.id)))
-                .order_by(getattr(Tool, order_by).desc())
+                .order_by(order_column.desc(), Tool.name.asc())
                 .offset(skip)
                 .limit(limit)
             ).all()
         ]
     else:
         rows = session.exec(
-            select(Tool, UserFavouriteToolsLink.tool_id.label("favourited_tool_id"))
+            select(
+                Tool,
+                name_run_counts.c.run_count,
+                UserFavouriteToolsLink.tool_id.label("favourited_tool_id"),
+            )
+            .join(
+                name_run_counts,
+                name_run_counts.c.name == func.lower(Tool.name),
+            )
             .join(
                 UserFavouriteToolsLink,
                 (UserFavouriteToolsLink.tool_id == Tool.id)
@@ -130,17 +159,21 @@ def read_tools(
                 isouter=True,  # LEFT JOIN to include all tools
             )
             .where(Tool.id.in_(select(one_per_name.c.id)))
-            .order_by(getattr(Tool, order_by).desc())
+            .order_by(order_column.desc(), Tool.name.asc())
             .offset(skip)
             .limit(limit)
         ).all()
-        result = [(tool, favourited_tool_id) for tool, favourited_tool_id in rows]
+        result = [
+            (tool, run_count, favourited_tool_id)
+            for tool, run_count, favourited_tool_id in rows
+        ]
 
     # Process results
     tools_with_favourite_status = []
-    for tool, favourited_tool_id in result:
+    for tool, run_count, favourited_tool_id in result:
         tool_public = ToolPublic.from_orm(tool)
         tool_public.favourited = favourited_tool_id is not None
+        tool_public.run_count = run_count
         tools_with_favourite_status.append(tool_public)
 
     return ToolsPublic(data=tools_with_favourite_status, count=count)
@@ -305,9 +338,7 @@ def _pack_tool_config(tool: ToolPublic) -> dict[str, Any]:
             "license": tool.license,
             "github_repo": tool.github_repo,
             "tags": tool.tags or [],
-            "badges": [
-                badge.model_dump(mode="json") for badge in tool.badges or []
-            ],
+            "badges": [badge.model_dump(mode="json") for badge in tool.badges or []],
             "min_cpus": tool.min_cpus,
             "max_cpus": tool.max_cpus,
             "default_cpus": tool.default_cpus,

@@ -229,3 +229,48 @@ def test_update_tool_rejects_a_default_above_the_maximum(db: Session) -> None:
     # The rejected update leaves the tool untouched.
     db.refresh(tool)
     assert (tool.min_cpus, tool.max_cpus, tool.default_cpus) == (1, None, None)
+
+
+def test_read_tools_ranks_a_name_by_the_runs_of_all_its_versions(
+    db: Session,
+) -> None:
+    prefix = f"tool-{random_lower_string()}"
+    name = f"{prefix}-stacked"
+    older = Tool(
+        name=name,
+        version="1.0",
+        command="echo hello",
+        enabled=True,
+        status=ToolStatus.installed,
+        run_count=10,
+    )
+    fresh = Tool(
+        name=name,
+        version="2.0",
+        command="echo hello",
+        enabled=True,
+        status=ToolStatus.installed,
+        run_count=0,
+        is_default=True,
+    )
+    other = Tool(
+        name=f"{prefix}-other",
+        command="echo hello",
+        enabled=True,
+        status=ToolStatus.installed,
+        run_count=5,
+    )
+    db.add_all([older, fresh, other])
+    db.commit()
+
+    tools = tools_routes.read_tools(
+        session=db,
+        current_user=None,
+        order_by=tools_routes.ToolsOrderBy.run_count,
+        search=prefix,
+    )
+
+    assert [tool.name for tool in tools.data] == [name, other.name]
+    # The default version is the row shown, and its count is the name's total.
+    assert tools.data[0].id == fresh.id
+    assert tools.data[0].run_count == 10

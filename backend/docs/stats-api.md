@@ -159,8 +159,8 @@ Returns a condensed summary of key system statistics for admin dashboard widgets
 - `enabled`: Tools available for use
 - `disabled`: Tools not available for use
 - `by_status`: Count by installation status
-- `most_popular`: Top 10 tools by run count
-- `most_favourited`: Top 10 tools by favourite count
+- `most_popular`: Top 10 tool names by run count, summed across all versions
+- `most_favourited`: Top 10 tool names by favourite count, summed across all versions
 
 ## Use Cases
 

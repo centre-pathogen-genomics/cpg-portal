@@ -17,9 +17,10 @@ def _utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-def _create_tool(db: Session) -> Tool:
+def _create_tool(db: Session, *, name: str | None = None, version: str = "") -> Tool:
     tool = Tool(
-        name=f"tool-{random_lower_string()}",
+        name=name or f"tool-{random_lower_string()}",
+        version=version,
         command="echo hello",
         enabled=True,
         status=ToolStatus.installed,
@@ -172,3 +173,57 @@ def test_user_and_tool_drilldowns_return_filtered_stats(
         user.email,
         other_user.email,
     }
+
+
+def test_tool_run_stats_aggregate_across_versions(db: Session) -> None:
+    """Runs on any version count for the tool's name, so a new version does not
+    start the popularity ranking at zero."""
+    user = create_random_user(db)
+    name = f"tool-{random_lower_string()}"
+    old = _create_tool(db, name=name, version="1.0")
+    new = _create_tool(db, name=name, version="2.0")
+    now = _utc_now()
+    window = {
+        "start": now - timedelta(microseconds=1),
+        "end": now + timedelta(microseconds=1),
+    }
+    for _ in range(2):
+        _create_run(
+            db=db,
+            owner_id=user.id,
+            tool_id=old.id,
+            status=RunStatus.completed,
+            created_at=now,
+        )
+    _create_run(
+        db=db,
+        owner_id=user.id,
+        tool_id=new.id,
+        status=RunStatus.completed,
+        created_at=now,
+    )
+
+    stats = get_system_stats(session=db, **window)
+    assert {item.name: item.count for item in stats.tools.most_popular}[name] == 3
+
+    user_data = get_user_detail_stats(session=db, user_id=user.id, **window)
+    assert user_data.top_tools[0].name == name
+    assert user_data.top_tools[0].count == 3
+
+    # The drilldown opened from the popularity list covers every version too.
+    detail = get_tool_detail_stats(session=db, tool_id=new.id, **window)
+    assert detail.runs.total == 3
+
+
+def test_favourites_aggregate_across_versions(db: Session) -> None:
+    name = f"tool-{random_lower_string()}"
+    first = _create_tool(db, name=name, version="1.0")
+    second = _create_tool(db, name=name, version="2.0")
+    first.favourited_count = 2
+    second.favourited_count = 1
+    db.add(first)
+    db.add(second)
+    db.commit()
+
+    stats = get_system_stats(session=db, start=None, end=None)
+    assert {item.name: item.count for item in stats.tools.most_favourited}[name] == 3

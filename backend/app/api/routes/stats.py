@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -132,7 +133,7 @@ def _run_filters(
     start: datetime | None = None,
     end: datetime | None = None,
     owner_id: uuid.UUID | None = None,
-    tool_id: uuid.UUID | None = None,
+    tool_ids: Sequence[uuid.UUID] | None = None,
 ) -> list[Any]:
     filters: list[Any] = []
     if start:
@@ -141,8 +142,8 @@ def _run_filters(
         filters.append(Run.created_at <= end)
     if owner_id:
         filters.append(Run.owner_id == owner_id)
-    if tool_id:
-        filters.append(Run.tool_id == tool_id)
+    if tool_ids:
+        filters.append(Run.tool_id.in_(tool_ids))
     return filters
 
 
@@ -151,9 +152,9 @@ def _run_where(
     start: datetime | None = None,
     end: datetime | None = None,
     owner_id: uuid.UUID | None = None,
-    tool_id: uuid.UUID | None = None,
+    tool_ids: Sequence[uuid.UUID] | None = None,
 ) -> Any | None:
-    filters = _run_filters(start=start, end=end, owner_id=owner_id, tool_id=tool_id)
+    filters = _run_filters(start=start, end=end, owner_id=owner_id, tool_ids=tool_ids)
     return and_(*filters) if filters else None
 
 
@@ -163,9 +164,11 @@ def _get_run_stats(
     start: datetime | None = None,
     end: datetime | None = None,
     owner_id: uuid.UUID | None = None,
-    tool_id: uuid.UUID | None = None,
+    tool_ids: Sequence[uuid.UUID] | None = None,
 ) -> RunStats:
-    where_clause = _run_where(start=start, end=end, owner_id=owner_id, tool_id=tool_id)
+    where_clause = _run_where(
+        start=start, end=end, owner_id=owner_id, tool_ids=tool_ids
+    )
 
     total_query = select(func.count()).select_from(Run)
     status_query = select(Run.status, func.count().label("count")).group_by(Run.status)
@@ -179,8 +182,10 @@ def _get_run_stats(
         Run.started_at.is_not(None),
         Run.finished_at.is_not(None),
     )
-    runs_24h_query = select(func.count()).select_from(Run).where(
-        Run.created_at >= datetime.utcnow() - timedelta(hours=24)
+    runs_24h_query = (
+        select(func.count())
+        .select_from(Run)
+        .where(Run.created_at >= datetime.utcnow() - timedelta(hours=24))
     )
 
     if where_clause is not None:
@@ -305,11 +310,13 @@ def _get_tool_stats(
     }
 
     run_where = _run_where(start=start, end=end)
+    # Versions of one tool share a name; rank the tool, not the version, or a
+    # fresh version starts at zero runs and drops off the list.
     popular_tools_query = (
         select(Tool.name, func.count(Run.id).label("count"))
         .join(Run, Run.tool_id == Tool.id)
-        .group_by(Tool.id, Tool.name)
-        .order_by(func.count(Run.id).desc())
+        .group_by(Tool.name)
+        .order_by(func.count(Run.id).desc(), Tool.name.asc())
         .limit(10)
     )
     if run_where is not None:
@@ -327,8 +334,9 @@ def _get_tool_stats(
         most_favourited=[
             CountItem(name=name, count=count)
             for name, count in session.exec(
-                select(Tool.name, Tool.favourited_count)
-                .order_by(Tool.favourited_count.desc())
+                select(Tool.name, func.sum(Tool.favourited_count).label("count"))
+                .group_by(Tool.name)
+                .order_by(func.sum(Tool.favourited_count).desc(), Tool.name.asc())
                 .limit(10)
             ).all()
         ],
@@ -339,11 +347,13 @@ def _recent_runs(
     session: Session,
     *,
     owner_id: uuid.UUID | None = None,
-    tool_id: uuid.UUID | None = None,
+    tool_ids: Sequence[uuid.UUID] | None = None,
     start: datetime | None = None,
     end: datetime | None = None,
 ) -> list[RecentRun]:
-    where_clause = _run_where(start=start, end=end, owner_id=owner_id, tool_id=tool_id)
+    where_clause = _run_where(
+        start=start, end=end, owner_id=owner_id, tool_ids=tool_ids
+    )
     query = (
         select(Run, Tool.name, User.email)
         .join(Tool, Run.tool_id == Tool.id)
@@ -423,12 +433,13 @@ def get_user_detail_stats(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    # One entry per tool name, summing runs from every version.
     top_tools_query = (
         select(Tool.name, func.count(Run.id).label("count"))
         .join(Run, Run.tool_id == Tool.id)
         .where(Run.owner_id == user_id)
-        .group_by(Tool.id, Tool.name)
-        .order_by(func.count(Run.id).desc())
+        .group_by(Tool.name)
+        .order_by(func.count(Run.id).desc(), Tool.name.asc())
         .limit(10)
     )
     run_where = _run_where(start=start, end=end, owner_id=user_id)
@@ -459,24 +470,29 @@ def get_tool_detail_stats(
     if not tool:
         raise HTTPException(status_code=404, detail="Tool not found")
 
+    # A tool's stats cover all its versions, matching the popularity list.
+    version_ids = list(
+        session.exec(select(Tool.id).where(Tool.name == tool.name)).all()
+    )
+
     top_users_query = (
         select(User.id, User.email, User.full_name, func.count(Run.id).label("count"))
         .join(Run, Run.owner_id == User.id)
-        .where(Run.tool_id == tool_id)
+        .where(Run.tool_id.in_(version_ids))
         .group_by(User.id, User.email, User.full_name)
         .order_by(func.count(Run.id).desc())
         .limit(10)
     )
-    run_where = _run_where(start=start, end=end, tool_id=tool_id)
+    run_where = _run_where(start=start, end=end, tool_ids=version_ids)
     if run_where is not None:
         top_users_query = top_users_query.where(run_where)
 
     return ToolDetailStats(
         tool=ToolPublic.model_validate(tool),
-        runs=_get_run_stats(session, start=start, end=end, tool_id=tool_id),
+        runs=_get_run_stats(session, start=start, end=end, tool_ids=version_ids),
         top_users=[
             UserUsage(id=user_id, email=email, full_name=full_name, count=count)
             for user_id, email, full_name, count in session.exec(top_users_query).all()
         ],
-        recent_runs=_recent_runs(session, tool_id=tool_id, start=start, end=end),
+        recent_runs=_recent_runs(session, tool_ids=version_ids, start=start, end=end),
     )
