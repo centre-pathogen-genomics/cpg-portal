@@ -1,9 +1,12 @@
 """Download the runtime image and build the tool's conda environment."""
 
+import contextlib
 import hashlib
+import os
 import threading
 import time
 from collections import deque
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,6 +15,7 @@ import httpx
 from .config import Resources
 from .docker_args import (
     CONDA_PKGS_VOLUME,
+    build_clean_args,
     build_env_create_args,
     build_post_install_args,
     conda_volume_name,
@@ -259,6 +263,55 @@ class Installer:
         if returncode != 0:
             raise RuntimeError("Runtime image could not be loaded")
 
+    @contextlib.contextmanager
+    def _cache_lock(self) -> Iterator[None]:
+        """Serialize env creation across tools sharing the package cache.
+
+        Each tool runs in its own sidecar process but they all mount the same
+        ``cpg-runner-conda-pkgs`` volume, and libmamba's cache is not safe for
+        concurrent writers. The lock lives in the shared tools directory and is
+        released by the OS if the process dies, so it cannot go stale.
+        """
+        path = self.store.data_dir.parent.parent / ".install-cache.lock"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(path, "a+b")
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(b"\0")
+                handle.flush()
+        else:
+            import fcntl
+        waiting = False
+        try:
+            while True:
+                try:
+                    if os.name == "nt":
+                        handle.seek(0)
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    else:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if not waiting:
+                        self._log("Waiting for another tool's install to finish…")
+                        waiting = True
+                    self._check_cancelled()
+                    time.sleep(0.2)
+            yield
+        finally:
+            try:
+                if os.name == "nt":
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+            handle.close()
+
     def _install_environment(self) -> None:
         if not self.needs_environment:
             return
@@ -276,20 +329,31 @@ class Installer:
             image_tag=self.runner.runtime_image.tag,
             environment_yml=environment_yml,
         )
-        returncode = self._run_with_progress(args, "Still installing the environment")
-        self._check_cancelled()
-        if returncode != 0 and self._package_cache_corrupt():
-            # libmamba's shared package cache can be left with an empty or
-            # half-written JSON after an interrupted install, and it cannot
-            # recover on its own ("mamba clean -a" is the manual fix). Drop the
-            # cache volume and build the environment again.
-            self._check_cancelled()
-            self._log("Package cache looks corrupt; clearing it and retrying…")
-            self.docker.remove_volume(CONDA_PKGS_VOLUME)
+        with self._cache_lock():
             returncode = self._run_with_progress(
                 args, "Still installing the environment"
             )
             self._check_cancelled()
+            if returncode != 0 and self._package_cache_corrupt():
+                # libmamba's shared package cache can be left with an empty or
+                # half-written JSON after an interrupted install, and it cannot
+                # recover on its own ("mamba clean -a" is the manual fix). Clean
+                # it with libmamba itself, then build the environment again.
+                self._check_cancelled()
+                self._log("Package cache looks corrupt; cleaning it and retrying…")
+                clean_args = build_clean_args(
+                    docker_bin=self.docker.binary,
+                    image_tag=self.runner.runtime_image.tag,
+                )
+                if self.docker.run(clean_args, self._log) != 0:
+                    # Cleaning can fail if another install holds the volume; the
+                    # volume removal is the heavier fallback.
+                    self._log("mamba clean failed; removing the package cache volume.")
+                    self.docker.remove_volume(CONDA_PKGS_VOLUME)
+                returncode = self._run_with_progress(
+                    args, "Still installing the environment"
+                )
+                self._check_cancelled()
         if returncode != 0:
             raise self._raise_with_tail("Tool environment installation failed")
         self._log("Tool environment installed.")

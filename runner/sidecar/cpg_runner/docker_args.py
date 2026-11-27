@@ -90,8 +90,7 @@ def build_env_create_args(
 ) -> tuple[list[str], str]:
     target = f"/conda/{tool_id}"
     command = (
-        "set -euo pipefail; "
-        f"mamba env create --yes -f /tmp/environment.yml -p {target}"
+        f"set -euo pipefail; mamba env create --yes -f /tmp/environment.yml -p {target}"
     )
     args = [
         docker_bin,
@@ -142,3 +141,25 @@ def build_post_install_args(
         command,
     ]
     return args, command
+
+
+def build_clean_args(*, docker_bin: str, image_tag: str) -> list[str]:
+    """Command that clears the shared package cache with libmamba itself.
+
+    Preferred over deleting the volume: it needs no coordination with a
+    concurrent install (which holds the volume mounted), and it is what
+    libmamba's own "your package cache may be corrupted" error recommends.
+    """
+    return [
+        docker_bin,
+        "run",
+        "--rm",
+        "--mount",
+        f"type=volume,source={CONDA_PKGS_VOLUME},target=/opt/conda/pkgs",
+        "-e",
+        "PYTHONUNBUFFERED=1",
+        image_tag,
+        "/bin/bash",
+        "-lc",
+        "mamba clean --all --yes",
+    ]

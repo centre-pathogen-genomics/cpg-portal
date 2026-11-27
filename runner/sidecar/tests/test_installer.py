@@ -168,10 +168,10 @@ class CorruptCacheDocker(FakeDocker):
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self.calls = 0
-        self.package_cache_cleared = False
 
     def run(self, args, on_line) -> int:
         self.calls += 1
+        self.run_args.append(args)
         if self.calls == 1:
             on_line(
                 "critical libmamba [json.exception.parse_error.101] parse error "
@@ -181,15 +181,10 @@ class CorruptCacheDocker(FakeDocker):
         on_line("done")
         return 0
 
-    def remove_volume(self, name: str) -> int:
-        if name == "cpg-runner-conda-pkgs":
-            self.package_cache_cleared = True
-        return super().remove_volume(name)
 
-
-def test_a_corrupt_package_cache_is_cleared_and_retried(tmp_path):
+def test_a_corrupt_package_cache_is_cleaned_and_retried(tmp_path):
     """libmamba cannot recover from a corrupt shared cache itself; the installer
-    must drop it and build the environment again instead of failing."""
+    must clean it with mamba and build the environment again instead of failing."""
     environment = tmp_path / "environment.yml"
     environment.write_text("channels: [conda-forge]\ndependencies: []\n")
     resources = Resources(
@@ -209,8 +204,48 @@ def test_a_corrupt_package_cache_is_cleared_and_retried(tmp_path):
     installer.start()
     wait_for(store.environment_marker(installer.tool.id).is_file)
 
-    assert docker.calls == 2
-    assert docker.package_cache_cleared
+    assert docker.calls == 3
+    assert any("mamba clean" in " ".join(args) for args in docker.run_args)
+
+
+def test_env_creation_is_serialized_across_tools(tmp_path):
+    """Every tool has its own sidecar but they share one package-cache volume;
+    two env creates must not run at the same time."""
+    environment = tmp_path / "environment.yml"
+    environment.write_text("channels: [conda-forge]\ndependencies: []\n")
+
+    def build(tool_id: str, docker) -> Installer:
+        resources = Resources(
+            tool=make_tool(id=tool_id),
+            runner=make_runner(),
+            environment_yml=environment,
+        )
+        store = StateStore(
+            tmp_path / tool_id / "data",
+            tool_name="my tool",
+            documents_dir=tmp_path / "docs",
+            default_cpus=1,
+        )
+        return Installer(
+            resources=resources, docker=docker, doctor=FakeDoctor(), store=store
+        )
+
+    first = build("tool-a", BlockingDocker())
+    second = build("tool-b", FakeDocker())
+
+    first.start()
+    wait_for(first.docker.started.is_set)
+    second.start()
+    wait_for(lambda: "Installing tool environment…" in _lines(second))
+
+    # The first install holds the shared lock, so the second has not started.
+    assert second.docker.run_args == []
+
+    first.docker.release.set()
+    wait_for(first.store.environment_marker(first.tool.id).is_file)
+    wait_for(second.store.environment_marker(second.tool.id).is_file)
+
+    assert second.docker.run_args
 
 
 def _lines(installer: Installer) -> list[str]:

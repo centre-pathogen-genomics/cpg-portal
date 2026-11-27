@@ -1,5 +1,6 @@
 from cpg_runner.docker_args import (
     CONDA_PKGS_VOLUME,
+    build_clean_args,
     build_env_create_args,
     build_post_install_args,
     build_run_args,
@@ -126,6 +127,14 @@ def test_environment_creation_uses_a_shared_package_cache():
     assert "type=volume,source=cpg-runner-conda-tool-2,target=/conda/tool-2" in args
     assert args[args.index("-e") + 1] == "PYTHONUNBUFFERED=1"
     assert "mamba env create" in command
+
+
+def test_clean_command_runs_libmamba_on_the_shared_cache():
+    """The corrupt-cache recovery cleans the volume with mamba itself."""
+    args = build_clean_args(docker_bin="docker", image_tag="runtime:1")
+
+    assert f"type=volume,source={CONDA_PKGS_VOLUME},target=/opt/conda/pkgs" in args
+    assert args[-3:] == ["/bin/bash", "-lc", "mamba clean --all --yes"]
 
 
 def test_post_install_streams_output():
