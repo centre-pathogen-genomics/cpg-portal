@@ -35,13 +35,9 @@ const RunToolModal = ({
       <DialogHeader>
         <DialogTitle>Configure Tool</DialogTitle>
       </DialogHeader>
-      {status === "uninstalled" && (
-        <p className="text-sm text-muted-foreground">
-          This tool is not installed, so runs cannot start yet.
-        </p>
-      )}
       <RunToolForm
         toolId={toolId}
+        status={status}
         isDisabled={status === "uninstalled"}
         params={params}
         onSuccess={onClose}

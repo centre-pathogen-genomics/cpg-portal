@@ -37,6 +37,8 @@ import {
   type Target,
   type TimelineStep,
   type ToolBadge,
+  type ToolDatabasePublic,
+  type ToolDatabaseRef,
   type ToolNetwork,
   type ToolPublic,
   type ToolStatus,
@@ -91,6 +93,7 @@ import { Textarea } from "@/components/ui/textarea"
 import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
 import CommandField from "../../../components/Tools/CommandField"
+import ToolDatabasesSection from "../../../components/Tools/ToolDatabasesSection"
 
 const paramTypes = ParamTypeSchema.enum as unknown as ParamType[]
 const paramVisibilityOperators =
@@ -356,6 +359,20 @@ function buildParam(param: ToolFormData["params"][number]): Param {
     visible_if_operator: param.visible_if_operator ?? "equals",
     visible_if_value: visibleIfValue,
   }
+}
+
+/** Attachments as refs, the shape the tool config accepts back. */
+function buildDataRefs(data: ToolDatabasePublic[]): ToolDatabaseRef[] {
+  return data.map((row) => ({
+    name: row.name,
+    required: row.required,
+    default_version: row.default_version,
+    // The full definition travels with the config, so it can be created on
+    // another portal; the local id is the fallback when it is not visible.
+    ...(row.database
+      ? { database: row.database }
+      : { database_id: row.database_id }),
+  }))
 }
 
 function buildToolUpdate(data: ToolFormData): ToolUpdate {
@@ -1095,7 +1112,13 @@ function ParamVisibilityFields({
   )
 }
 
-function InputsTab({ control }: { control: Control<ToolFormData> }) {
+function InputsTab({
+  control,
+  tool,
+}: {
+  control: Control<ToolFormData>
+  tool: ToolPublic
+}) {
   const params = useFieldArray({ control, name: "params" })
   const setupFiles = useFieldArray({ control, name: "setup_files" })
   const timeline = useFieldArray({ control, name: "timeline" })
@@ -1113,6 +1136,18 @@ function InputsTab({ control }: { control: Control<ToolFormData> }) {
         name: "cpus",
         param_type: "int",
         description: "The CPUs this run reserved.",
+      },
+      // UI-only: highlight database references in the command editor.
+      {
+        name: "database",
+        param_type: "database",
+        description:
+          "The selected database artifact when exactly one database is attached.",
+      },
+      {
+        name: "databases",
+        param_type: "database-map",
+        description: "Selected databases by their /data/<name> mount name.",
       },
     ],
     [watchedParams],
@@ -1338,6 +1373,7 @@ function InputsTab({ control }: { control: Control<ToolFormData> }) {
           ))}
         </CardContent>
       </Card>
+      <ToolDatabasesSection tool={tool} canManage />
       <Card className="rounded-md">
         <CardHeader className="flex-row items-center justify-between">
           <CardTitle>Setup Files</CardTitle>
@@ -1389,9 +1425,9 @@ function InputsTab({ control }: { control: Control<ToolFormData> }) {
           <p className="text-sm text-muted-foreground">
             Steps run in order. A step starts running when its pattern appears
             in the run's logs — e.g. a line like "starting X analysis" begins
-            the X analysis step — and stays active until the next step's
-            pattern appears or the run ends. Patterns are matched
-            case-insensitively as regular expressions.
+            the X analysis step — and stays active until the next step's pattern
+            appears or the run ends. Patterns are matched case-insensitively as
+            regular expressions.
           </p>
           {timeline.fields.length === 0 && (
             <p className="text-sm text-muted-foreground">
@@ -1708,7 +1744,16 @@ function ToolEditor() {
   const onJsonOpenChange = (open: boolean) => {
     if (mutation.isPending) return
     if (open) {
-      setJsonConfig(JSON.stringify(buildToolUpdate(form.getValues()), null, 2))
+      setJsonConfig(
+        JSON.stringify(
+          {
+            ...buildToolUpdate(form.getValues()),
+            data: buildDataRefs(tool?.data ?? []),
+          },
+          null,
+          2,
+        ),
+      )
       setJsonError(null)
     }
     setJsonOpen(open)
@@ -1891,7 +1936,7 @@ function ToolEditor() {
             </TabsList>
             <DetailsTab control={form.control} />
             <InstallationTab control={form.control} />
-            <InputsTab control={form.control} />
+            <InputsTab control={form.control} tool={tool} />
             <OutputsTab control={form.control} />
             <AdminTab control={form.control} />
           </Tabs>

@@ -431,3 +431,32 @@ def test_process_targets_ignores_input_files(monkeypatch, tmp_path: Path) -> Non
     assert process_targets(session, run, dirs.work) is False
     assert run.files == []
     assert "No files matched pattern '*.bam'" in run.stdout
+
+
+def test_build_run_argv_mounts_selected_data(
+    monkeypatch, tmp_path: Path
+) -> None:
+    dirs = _dirs(tmp_path)
+    image = tmp_path / "runtime.sif"
+    image.touch()
+    monkeypatch.setattr(sandbox.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(settings, "SANDBOX_ENABLED", True)
+    monkeypatch.setattr(settings, "SANDBOX_IMAGE", str(image))
+    monkeypatch.setattr(settings, "SANDBOX_NETWORK", "none")
+    cgroups_ready = tmp_path / "cgroups-ready"
+    cgroups_ready.touch()
+    monkeypatch.setattr(sandbox, "CGROUPS_READY_FILE", str(cgroups_ready))
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+
+    argv = build_run_argv(
+        command="echo hello",
+        conda_prefix=None,
+        dirs=dirs,
+        input_files={},
+        cpus=1,
+        network="none",
+        data_mounts=[(artifact, "/data/mlst-db")],
+    )
+
+    assert f"{artifact}:/data/mlst-db:ro" in argv

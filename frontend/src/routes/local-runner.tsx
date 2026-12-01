@@ -94,9 +94,9 @@ function LocalRunner() {
   }, [appUrl])
 
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-background">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-background">
       <MainMenuBar />
-      <main className="flex-1 overflow-auto px-4 py-10">
+      <main className="min-h-0 flex-1 overflow-auto px-4 py-10">
         <div className="mx-auto max-w-3xl space-y-4">
           <section>
             <h1 className="mb-2 text-3xl font-bold">

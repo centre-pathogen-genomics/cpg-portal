@@ -9,9 +9,11 @@ tool has in its JSON, so a caller does not have to build ORM objects first.
 import re
 from collections.abc import Mapping, Sequence
 from shlex import quote
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, NoReturn
 
 from jinja2 import Environment as JinjaEnvironment
+from jinja2 import Undefined
 
 # Visibility operators, as they appear in a tool's JSON. Kept as plain strings
 # so this module does not import the model enums; `str()` of those enums is the
@@ -277,19 +279,123 @@ def _escaped_values(params: Mapping[str, Any]) -> dict[str, Any]:
     return escaped
 
 
-def render_command(template: str, params: Mapping[str, Any], cpus: int) -> str:
+class DataNotSelected(Exception):
+    """A command named a database the run did not select."""
+
+
+class _StrictDataMap(dict):
+    """A mapping that fails loudly instead of rendering an empty path.
+
+    Jinja turns a missing dict key into Undefined, which would turn
+    ``--db {{ databases['kraken'].path }}`` into ``--db``. This exception is
+    not a LookupError, so Jinja does not swallow it.
+    """
+
+    def __getitem__(self, key: str) -> Any:
+        if key not in self:
+            raise DataNotSelected(key)
+        return super().__getitem__(key)
+
+
+class _NoSingleDatabase(Undefined):
+    """`database` when the run does not select exactly one artifact.
+
+    An Undefined subclass, so `is defined` is false and `{% if database %}`
+    skips commands that guard their database use. Any other use raises instead
+    of rendering an empty path, which would silently break the command.
+    """
+
+    __slots__ = ("_count",)
+
+    def __init__(self, count: int) -> None:
+        super().__init__(hint="`database` needs exactly one selected database")
+        self._count = count
+
+    def _fail(self) -> NoReturn:
+        if self._count == 0:
+            raise ValueError(
+                "The command uses `database`, but this run selects 0 databases; "
+                "use `databases['name']` or guard with `{% if database %}`"
+            )
+        raise ValueError(
+            "The command uses `database`, but this run selects "
+            f"{self._count} databases; use `databases['name']`"
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        self._fail()
+
+    def __str__(self) -> str:
+        self._fail()
+
+
+def _selection_value(selection: Any, key: str) -> str:
+    if isinstance(selection, Mapping):
+        return str(selection[key])
+    return str(getattr(selection, key))
+
+
+def _data_entries(
+    selections: Sequence[Any], *, shell: bool
+) -> tuple[list[SimpleNamespace], dict[str, SimpleNamespace]]:
+    def value(text: str) -> str:
+        return quote(text) if shell else text
+
+    entries: list[SimpleNamespace] = []
+    by_name: dict[str, SimpleNamespace] = {}
+    for selection in selections:
+        name = _selection_value(selection, "name")
+        entry = SimpleNamespace(
+            name=value(name),
+            version=value(_selection_value(selection, "version")),
+            path=value(_selection_value(selection, "path")),
+            mount=value(_selection_value(selection, "path")),
+        )
+        entries.append(entry)
+        by_name[name] = entry
+    return entries, by_name
+
+
+def render_command(
+    template: str,
+    params: Mapping[str, Any],
+    cpus: int,
+    data: Sequence[Any] = (),
+) -> str:
     """Render a tool's command template the way the worker does.
 
     Every value is escaped first, so a value cannot inject shell syntax. The
     run's CPUs are in the context as `cpus`, so a tool can ask for the CPUs it
     reserved with its own threads flag, e.g. `--threads {{ cpus }}`. It wins
     over a parameter of the same name.
+
+    Selected database artifacts are in the context as `database` (when exactly
+    one is selected) and `databases` (by logical name). Their `path` is the
+    container mount path, not the host path. When the run does not select
+    exactly one, `database` is undefined, so `{% if database %}` guards render
+    nothing; using it unguarded raises instead of rendering an empty path.
     """
     escaped = _escaped_values(params)
     escaped["cpus"] = cpus
+
+    selections = list(data or [])
     env = JinjaEnvironment()
     env.filters["flatten"] = flatten
-    return env.from_string(template).render(**escaped)
+
+    entries, by_name = _data_entries(selections, shell=True)
+    escaped["databases"] = _StrictDataMap(by_name)
+    # Undefined (and so falsy) unless exactly one is selected: guarded use
+    # renders nothing, unguarded use fails loudly.
+    escaped["database"] = (
+        entries[0] if len(entries) == 1 else _NoSingleDatabase(len(entries))
+    )
+
+    try:
+        return env.from_string(template).render(**escaped)
+    except DataNotSelected as exc:
+        raise ValueError(
+            f"Database `{exc}` is not selected for this run"
+        ) from exc
 
 
 def render_template(template: str, context: Mapping[str, Any]) -> str:

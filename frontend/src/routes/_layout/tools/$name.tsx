@@ -4,8 +4,14 @@ import {
   Link as RouterLink,
   useNavigate,
 } from "@tanstack/react-router"
-import { ChevronDown, LoaderCircle, Pencil } from "lucide-react"
+import { ChevronDown, Database, LoaderCircle, Pencil } from "lucide-react"
 import { useEffect, useState } from "react"
+import {
+  isBusyStatus,
+  STATUS_LABEL,
+  STATUS_VARIANT,
+} from "@/components/Data/databaseFields"
+import InstallVersionDialog from "@/components/Data/InstallVersionDialog"
 import {
   Accordion,
   AccordionContent,
@@ -23,17 +29,26 @@ import {
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import type { ToolPublic, UserPublic } from "../../../client"
+import type {
+  DatabaseVersionPublic,
+  ToolDatabasePublic,
+  ToolPublic,
+  UserPublic,
+} from "../../../client"
 import {
   disableLlmSummaryMutation,
   disableToolMutation,
   enableLlmSummaryMutation,
   enableToolMutation,
   getToolDetailStatsOptions,
+  installDatabaseVersionMutation,
+  installToolDatabasesMutation,
   installToolMutation,
   readRunOptions,
   readToolByNameOptions,
   readToolByNameQueryKey,
+  readToolDatabasesOptions,
+  readToolDatabasesQueryKey,
   readToolVersionsOptions,
   readUserMeQueryKey,
   uninstallToolMutation,
@@ -139,6 +154,157 @@ function ToolToggle({
   )
 }
 
+function ToolDatabasesInstallControls({
+  tool,
+  rows,
+}: {
+  tool: ToolPublic
+  rows: ToolDatabasePublic[]
+}) {
+  const queryClient = useQueryClient()
+  const showToast = useCustomToast()
+  const [target, setTarget] = useState<{
+    row: ToolDatabasePublic
+    version: DatabaseVersionPublic
+  } | null>(null)
+
+  const invalidate = () => {
+    void queryClient.invalidateQueries({
+      queryKey: readToolDatabasesQueryKey({ path: { tool_id: tool.id } }),
+    })
+    void queryClient.invalidateQueries({
+      queryKey: readToolByNameQueryKey({ path: { tool_name: tool.name } }),
+    })
+  }
+
+  const installMutation = useMutation({
+    ...installDatabaseVersionMutation(),
+    onError: ({ message }) =>
+      showToast("Error", message || "Could not install database", "error"),
+    onSuccess: ({ message }) => {
+      showToast("Success", message || "Database install queued", "success")
+      setTarget(null)
+      invalidate()
+    },
+  })
+
+  const installAllMutation = useMutation({
+    ...installToolDatabasesMutation(),
+    onError: ({ message }) =>
+      showToast("Error", message || "Could not install databases", "error"),
+    onSuccess: ({ message }) => {
+      showToast("Success", message || "Database install queued", "success")
+      invalidate()
+    },
+  })
+
+  const missing = rows.filter(
+    (row) => !row.resolved_version_id && row.versions.length > 0,
+  )
+  if (rows.length === 0) return null
+
+  return (
+    <div className="mb-4">
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-sm font-semibold">Databases</h3>
+        {missing.length > 1 && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={installAllMutation.isPending}
+            onClick={() =>
+              installAllMutation.mutate({ path: { tool_id: tool.id } })
+            }
+          >
+            {installAllMutation.isPending && (
+              <LoaderCircle className="animate-spin" />
+            )}
+            <Database />
+            Install missing ({missing.length})
+          </Button>
+        )}
+      </div>
+      <div className="grid gap-2">
+        {rows.map((row) => {
+          const resolved = row.versions.find(
+            (version) => version.id === row.resolved_version_id,
+          )
+          const pinned = row.default_version_id
+            ? row.versions.find(
+                (version) => version.id === row.default_version_id,
+              )
+            : undefined
+          const installable = pinned ?? row.versions[0]
+          return (
+            <div
+              key={row.name}
+              className="flex flex-wrap items-center justify-between gap-2 rounded border p-2"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                <span className="font-medium">{row.name}</span>
+                <span className="text-muted-foreground">
+                  {row.database_name}
+                </span>
+                {resolved ? (
+                  <UiBadge variant={STATUS_VARIANT[resolved.status]}>
+                    v{resolved.version} · {STATUS_LABEL[resolved.status]}
+                  </UiBadge>
+                ) : pinned ? (
+                  <UiBadge variant={STATUS_VARIANT[pinned.status]}>
+                    pinned v{pinned.version} · {STATUS_LABEL[pinned.status]}
+                  </UiBadge>
+                ) : (
+                  <UiBadge variant="outline">
+                    {row.versions.length === 0
+                      ? "No versions yet"
+                      : "No installed version"}
+                  </UiBadge>
+                )}
+                {row.required && (
+                  <UiBadge variant="secondary">required</UiBadge>
+                )}
+              </div>
+              {installable &&
+              !isBusyStatus(installable.status) &&
+              installable.status !== "installed" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={installMutation.isPending}
+                  onClick={() => setTarget({ row, version: installable })}
+                >
+                  Install
+                </Button>
+              ) : null}
+            </div>
+          )
+        })}
+      </div>
+
+      <InstallVersionDialog
+        open={target !== null}
+        onOpenChange={(open) => {
+          if (!open) setTarget(null)
+        }}
+        title={`Install ${target?.row.database_name ?? "database"} v${target?.version.version ?? ""}`}
+        vars={target?.version.install_vars ?? []}
+        pending={installMutation.isPending}
+        onInstall={(values) => {
+          if (!target) return
+          installMutation.mutate({
+            path: {
+              database_id: target.row.database_id,
+              version_id: target.version.id,
+            },
+            body: { vars: values },
+          })
+        }}
+      />
+    </div>
+  )
+}
+
 function InstallToolButton({ tool }: { tool: ToolPublic }) {
   const queryClient = useQueryClient()
   const showToast = useCustomToast()
@@ -179,17 +345,32 @@ function InstallToolButton({ tool }: { tool: ToolPublic }) {
     const queryKey = readToolByNameQueryKey({
       path: { tool_name: tool.name },
     })
+    const dataQueryKey = readToolDatabasesQueryKey({
+      path: { tool_id: tool.id },
+    })
     void queryClient.invalidateQueries({ queryKey })
     const interval = setInterval(() => {
       void queryClient.invalidateQueries({ queryKey })
+      void queryClient.invalidateQueries({ queryKey: dataQueryKey })
     }, 5000)
 
     return () => clearInterval(interval)
-  }, [awaitingUninstallConfirmation, statusInProgress, tool.name, queryClient])
+  }, [
+    awaitingUninstallConfirmation,
+    statusInProgress,
+    tool.name,
+    tool.id,
+    queryClient,
+  ])
 
   const refreshStatus = () => {
-    return queryClient.invalidateQueries({
+    void queryClient.invalidateQueries({
       queryKey: readToolByNameQueryKey({ path: { tool_name: tool.name } }),
+    })
+    // Installing a tool also installs the databases it requires, so the run
+    // form's data state has to refresh with the tool's own status.
+    return queryClient.invalidateQueries({
+      queryKey: readToolDatabasesQueryKey({ path: { tool_id: tool.id } }),
     })
   }
 
@@ -551,6 +732,23 @@ export function Tool() {
     ...readRunOptions({ path: { id: rerunRunId ?? "" } }),
     enabled: !!rerunRunId && !!tool,
   })
+  const { data: toolData } = useQuery({
+    ...readToolDatabasesOptions({ path: { tool_id: tool?.id ?? "" } }),
+    enabled: !!tool && !!currentUser,
+    // Follow a database install through to the run form's enabled state.
+    refetchInterval: (query) => {
+      const rows = query.state.data
+      return rows?.some((row) =>
+        row.versions.some((version) => isBusyStatus(version.status)),
+      )
+        ? 3000
+        : false
+    },
+  })
+  // A required attachment is ready when a run would resolve a version for it.
+  const missingRequiredData = (toolData ?? []).some(
+    (row) => row.required && !row.resolved_version_id,
+  )
   const [favourited, setFavourited] = useState(false)
   useEffect(() => {
     if (tool) setFavourited(tool.favourited ?? false)
@@ -590,6 +788,23 @@ export function Tool() {
   return (
     <div className="flex justify-center">
       <div className="w-full max-w-5xl px-4 pt-6 pb-8">
+        {otherVersion && (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+            <p className="min-w-0 flex-1">
+              You are viewing v{tool.version}, which is not the default version
+              of {tool.name}. The portal serves v{otherVersion} by default.
+            </p>
+            <Button variant="outline" size="sm" asChild>
+              <RouterLink
+                to="/tools/$name"
+                params={{ name: tool.name }}
+                onClick={() => forgetVersion(tool.name)}
+              >
+                View v{otherVersion}
+              </RouterLink>
+            </Button>
+          </div>
+        )}
         <div className="mb-2 flex items-center justify-between border-b pb-2">
           <div className="flex min-w-0 items-center">
             <div className="mr-2 size-10 shrink-0 overflow-hidden rounded-md border-2 md:size-12">
@@ -634,23 +849,7 @@ export function Tool() {
             </div>
           )}
         </div>
-        {otherVersion && (
-          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
-            <p className="min-w-0 flex-1">
-              You are viewing v{tool.version}, which is not the default version
-              of {tool.name}. The portal serves v{otherVersion} by default.
-            </p>
-            <Button variant="outline" size="sm" asChild>
-              <RouterLink
-                to="/tools/$name"
-                params={{ name: tool.name }}
-                onClick={() => forgetVersion(tool.name)}
-              >
-                View v{otherVersion}
-              </RouterLink>
-            </Button>
-          </div>
-        )}
+
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           {tool.url && (
             <Badge url={tool.url} value={tool.url} label="Home" color="blue" />
@@ -726,30 +925,13 @@ export function Tool() {
             to run this tool
           </p>
         )}
-        {!anonymous &&
-          (tool.status === "installing" ||
-            tool.status === "install_queued" ||
-            tool.status === "updating" ||
-            tool.status === "update_queued" ||
-            tool.status === "failed") && (
-            <p className="mb-4 text-muted-foreground">
-              {`This tool version is being ${
-                tool.status === "updating" || tool.status === "update_queued"
-                  ? "updated"
-                  : "installed"
-              }. Runs you start now wait in the queue until it is ready.`}
-            </p>
-          )}
-        {!anonymous && tool.status === "uninstalled" && (
-          <p className="mb-4 text-muted-foreground">
-            This tool version is not installed, so runs cannot start yet. An
-            administrator has to install it first.
-          </p>
-        )}
         <RunToolForm
           toolId={tool.id}
           params={tool.params || []}
-          isDisabled={anonymous || tool.status === "uninstalled"}
+          status={tool.status}
+          isDisabled={
+            anonymous || tool.status === "uninstalled" || missingRequiredData
+          }
           minCpus={tool.min_cpus}
           maxCpus={tool.max_cpus}
           defaultCpus={tool.default_cpus}
@@ -785,6 +967,10 @@ export function Tool() {
                     <ToolToggle tool={tool} kind="tool" />
                   </div>
                 </div>
+                <ToolDatabasesInstallControls
+                  tool={tool}
+                  rows={toolData ?? []}
+                />
                 <ToolAdminStats tool={tool} />
                 <h3 className="text-sm font-semibold">
                   Installation Log ({tool.status})

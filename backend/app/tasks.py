@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlmodel import Session, select
 from taskiq import TaskiqDepends
 
+from app import databases as data_module
 from app import sandbox
 from app.api.deps import get_db
 from app.conda import CondaEnvManger, CondaEnvMangerError
@@ -26,6 +27,9 @@ from app.core.db import engine
 from app.crud import save_file
 from app.metrics import read_tree
 from app.models import (
+    Database,
+    DatabaseStatus,
+    DatabaseVersion,
     File,
     Run,
     RunStatus,
@@ -353,6 +357,7 @@ def build_run_argv(
     input_files: dict[str, Path],
     cpus: int,
     network: str,
+    data_mounts: list[tuple[Path, str]] | None = None,
 ) -> list[str]:
     """Build the argv of the process that executes the command of a run.
 
@@ -361,6 +366,10 @@ def build_run_argv(
     """
     shell_command = f"set -euo pipefail; {command}"
     if not settings.SANDBOX_ENABLED:
+        if data_mounts:
+            raise sandbox.SandboxError(
+                "Data-backed runs require the sandbox; enable SANDBOX_ENABLED"
+            )
         return ["/bin/bash", "-c", shell_command]
     sandbox.check_sandbox_image(settings.SANDBOX_IMAGE)
     sandbox.check_sandbox_limits()
@@ -373,6 +382,7 @@ def build_run_argv(
         input_files=input_files,
         conda_prefix=conda_prefix,
         data_path=sandbox_data_path(),
+        data_mounts=data_mounts or (),
         cpus=cpus,
         network=network,
         dns=settings.SANDBOX_DNS,
@@ -483,10 +493,7 @@ async def run_tool(
     # row no longer pending and becomes a no-op here, instead of racing for the
     # same tmp directory and failing the run.
     claimed = session.execute(
-        text(
-            "UPDATE run SET status = 'running'"
-            " WHERE id = :id AND status = 'pending'"
-        ),
+        text("UPDATE run SET status = 'running' WHERE id = :id AND status = 'pending'"),
         {"id": run_id},
     )
     if claimed.rowcount == 0:
@@ -517,6 +524,12 @@ async def run_tool(
             if updated_command is None:
                 return False
 
+            try:
+                data_mounts = data_module.mounts_for_run(session, run)
+            except data_module.DataNotInstalled as exc:
+                update_run(session, run, RunStatus.failed, str(exc))
+                return False
+
             # Run the command in a subprocess.
             try:
                 argv = build_run_argv(
@@ -530,6 +543,7 @@ async def run_tool(
                         if run.tool.network == ToolNetwork.default
                         else str(run.tool.network)
                     ),
+                    data_mounts=data_mounts,
                 )
                 returncode, stdout = await run_command_in_subprocess(
                     session, run_id, argv, dirs.work
@@ -625,6 +639,91 @@ async def install_tool(
     session.add(tool)
     session.commit()
     return True
+
+
+async def _install_database_version(
+    version_id: uuid.UUID,
+    secrets_path: str | None,
+    session: Session,
+) -> bool:
+    """Install one database version into its shared artifact.
+
+    The version is shared by every tool that attaches the database, so a
+    second tool never downloads it again.
+    """
+    version = session.get(DatabaseVersion, version_id)
+    if version is None:
+        print(f"DatabaseVersion(id={version_id}) not found")
+        return False
+    database = session.get(Database, version.database_id)
+    if database is None:
+        print(f"Database(id={version.database_id}) not found")
+        return False
+
+    # Claim the row atomically: a duplicate delivery or a second request must
+    # not run the install command twice.
+    claimed = session.execute(
+        text(
+            "UPDATE database_version SET status = 'installing', installation_log = ''"
+            " WHERE id = :version_id"
+            " AND status IN ('install_queued', 'failed', 'uninstalled')"
+        ),
+        {"version_id": version_id},
+    )
+    session.commit()
+    if claimed.rowcount == 0:
+        session.refresh(version)
+        print(
+            f"DatabaseVersion(id={version_id}) install skipped because status is "
+            f"{version.status}"
+        )
+        return False
+    session.refresh(version)
+
+    supplied: dict[str, str] = {}
+    secret_file = Path(secrets_path) if secrets_path else None
+    lines: list[str] = []
+
+    def log(line: str) -> None:
+        lines.append(line)
+        if len(lines) > 2000:
+            del lines[:1000]
+
+    try:
+        if secret_file is not None:
+            supplied = data_module.read_install_secrets(secret_file)
+        path, size, content_sha256 = await data_module.install_version(
+            version, database, log, supplied
+        )
+    except Exception as exc:  # noqa: BLE001 - reported in the version log
+        version.status = DatabaseStatus.failed
+        version.installation_log = "\n".join([*lines, str(exc)])
+        session.add(version)
+        session.commit()
+        return False
+    finally:
+        if secret_file is not None:
+            secret_file.unlink(missing_ok=True)
+
+    version.status = DatabaseStatus.installed
+    version.path = str(path)
+    version.installed_at = datetime.utcnow()
+    version.installed_size_bytes = size
+    version.content_sha256 = content_sha256
+    version.installation_log = "\n".join(lines)
+    session.add(version)
+    session.commit()
+    return True
+
+
+@broker.task
+async def install_database_version(
+    version_id: uuid.UUID,
+    secrets_path: str | None = None,
+    session: Session = TaskiqDepends(get_db),
+) -> bool:
+    """Broker entry point for installing one database version."""
+    return await _install_database_version(version_id, secrets_path, session)
 
 
 @broker.task

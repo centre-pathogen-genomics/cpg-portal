@@ -42,6 +42,9 @@ class Settings(BaseSettings):
 
     STORAGE_PATH: str = "/storage"
     CONDA_PATH: str = "/conda"
+    # Immutable reference-data artifacts, installed once per recipe and shared
+    # by every tool that references them.
+    DATA_ARTIFACTS_PATH: str = "/data-artifacts"
     TMP_PATH: str = "/tmp/cpg-portal"
     MAX_FILE_UPLOAD_SIZE: int = 1024 * 1024 * 1024  # 1 GB
 

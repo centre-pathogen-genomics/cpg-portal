@@ -145,6 +145,21 @@ export const Body_runs_create_runSchema = {
             type: 'object',
             title: 'Params'
         },
+        data: {
+            anyOf: [
+                {
+                    items: {
+                        additionalProperties: true,
+                        type: 'object'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Data'
+        },
         tags: {
             items: {
                 type: 'string'
@@ -215,6 +230,489 @@ export const CountItemSchema = {
     type: 'object',
     required: ['name', 'count'],
     title: 'CountItem'
+} as const;
+
+export const DataInstallRequestSchema = {
+    properties: {
+        vars: {
+            additionalProperties: {
+                type: 'string'
+            },
+            type: 'object',
+            title: 'Vars'
+        }
+    },
+    type: 'object',
+    title: 'DataInstallRequest',
+    description: `Values the admin supplies for one install.
+
+They are written to a short-lived, owner-only file on the shared artifact
+volume and passed to the worker as a path, so the broker never carries the
+values themselves.`
+} as const;
+
+export const DatabaseCreateSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            title: 'Name'
+        },
+        description: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Description'
+        },
+        install_command: {
+            type: 'string',
+            title: 'Install Command'
+        },
+        size_bytes: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Size Bytes'
+        },
+        install_vars: {
+            anyOf: [
+                {
+                    items: {
+                        '$ref': '#/components/schemas/InstallVar'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Install Vars'
+        },
+        versioning: {
+            '$ref': '#/components/schemas/Versioning',
+            default: 'rolling'
+        },
+        update_interval_days: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Update Interval Days'
+        }
+    },
+    type: 'object',
+    required: ['name', 'install_command'],
+    title: 'DatabaseCreate'
+} as const;
+
+export const DatabasePublicSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            title: 'Name'
+        },
+        description: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Description'
+        },
+        install_command: {
+            type: 'string',
+            title: 'Install Command'
+        },
+        size_bytes: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Size Bytes'
+        },
+        install_vars: {
+            anyOf: [
+                {
+                    items: {
+                        '$ref': '#/components/schemas/InstallVar'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Install Vars'
+        },
+        versioning: {
+            '$ref': '#/components/schemas/Versioning'
+        },
+        update_interval_days: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Update Interval Days'
+        },
+        id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Id'
+        },
+        created_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Created At'
+        },
+        versions: {
+            items: {
+                '$ref': '#/components/schemas/DatabaseVersionPublic'
+            },
+            type: 'array',
+            title: 'Versions'
+        },
+        tools: {
+            items: {
+                '$ref': '#/components/schemas/DatabaseTool'
+            },
+            type: 'array',
+            title: 'Tools'
+        },
+        is_stale: {
+            type: 'boolean',
+            title: 'Is Stale'
+        }
+    },
+    type: 'object',
+    required: ['name', 'install_command', 'versioning', 'id', 'created_at', 'versions', 'tools', 'is_stale'],
+    title: 'DatabasePublic'
+} as const;
+
+export const DatabaseStatusSchema = {
+    type: 'string',
+    enum: ['uninstalled', 'install_queued', 'installing', 'installed', 'failed'],
+    title: 'DatabaseStatus'
+} as const;
+
+export const DatabaseToolSchema = {
+    properties: {
+        tool_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Tool Id'
+        },
+        tool_name: {
+            type: 'string',
+            title: 'Tool Name'
+        },
+        tool_version: {
+            type: 'string',
+            title: 'Tool Version'
+        },
+        mount_name: {
+            type: 'string',
+            title: 'Mount Name'
+        },
+        required: {
+            type: 'boolean',
+            title: 'Required'
+        },
+        default_version_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Default Version Id'
+        }
+    },
+    type: 'object',
+    required: ['tool_id', 'tool_name', 'tool_version', 'mount_name', 'required'],
+    title: 'DatabaseTool',
+    description: 'One tool version that mounts a database, for the admin overview.'
+} as const;
+
+export const DatabaseUpdateSchema = {
+    properties: {
+        description: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Description'
+        },
+        install_command: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Install Command'
+        },
+        size_bytes: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Size Bytes'
+        },
+        install_vars: {
+            anyOf: [
+                {
+                    items: {
+                        '$ref': '#/components/schemas/InstallVar'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Install Vars'
+        },
+        versioning: {
+            anyOf: [
+                {
+                    '$ref': '#/components/schemas/Versioning'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        update_interval_days: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Update Interval Days'
+        }
+    },
+    type: 'object',
+    title: 'DatabaseUpdate',
+    description: "Editable parts of a database's build template."
+} as const;
+
+export const DatabaseVersionCreateSchema = {
+    properties: {
+        version: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Version'
+        },
+        install_command: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Install Command'
+        },
+        size_bytes: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Size Bytes'
+        },
+        install_vars: {
+            anyOf: [
+                {
+                    items: {
+                        '$ref': '#/components/schemas/InstallVar'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Install Vars'
+        },
+        install: {
+            type: 'boolean',
+            title: 'Install',
+            default: true
+        },
+        vars: {
+            additionalProperties: {
+                type: 'string'
+            },
+            type: 'object',
+            title: 'Vars'
+        }
+    },
+    type: 'object',
+    title: 'DatabaseVersionCreate',
+    description: `Add a version, snapshotting the database's template by default.
+
+A rolling database takes a timestamp label when \`\`version\`\` is blank. A
+pinned database requires the upstream label; \`\`install_command\`\` overrides
+the template for this version (the new tarball URL, for instance).`
+} as const;
+
+export const DatabaseVersionPublicSchema = {
+    properties: {
+        version: {
+            type: 'string',
+            title: 'Version'
+        },
+        install_command: {
+            type: 'string',
+            title: 'Install Command'
+        },
+        size_bytes: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Size Bytes'
+        },
+        install_vars: {
+            anyOf: [
+                {
+                    items: {
+                        '$ref': '#/components/schemas/InstallVar'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Install Vars'
+        },
+        id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Id'
+        },
+        database_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Database Id'
+        },
+        definition_hash: {
+            type: 'string',
+            title: 'Definition Hash'
+        },
+        status: {
+            '$ref': '#/components/schemas/DatabaseStatus'
+        },
+        installation_log: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Installation Log'
+        },
+        installed_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Installed At'
+        },
+        installed_size_bytes: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Installed Size Bytes'
+        },
+        content_sha256: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Content Sha256'
+        },
+        created_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Created At'
+        }
+    },
+    type: 'object',
+    required: ['version', 'install_command', 'id', 'database_id', 'definition_hash', 'status', 'created_at'],
+    title: 'DatabaseVersionPublic'
 } as const;
 
 export const FilePublicSchema = {
@@ -576,6 +1074,65 @@ export const HTTPValidationErrorSchema = {
     },
     type: 'object',
     title: 'HTTPValidationError'
+} as const;
+
+export const InstallVarSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            title: 'Name'
+        },
+        description: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Description'
+        },
+        secret: {
+            type: 'boolean',
+            title: 'Secret',
+            default: false
+        },
+        required: {
+            type: 'boolean',
+            title: 'Required',
+            default: true
+        },
+        default: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Default'
+        },
+        default_set: {
+            type: 'boolean',
+            title: 'Default Set',
+            default: false
+        },
+        clear_default: {
+            type: 'boolean',
+            title: 'Clear Default',
+            default: false
+        }
+    },
+    type: 'object',
+    required: ['name'],
+    title: 'InstallVar',
+    description: `A value the install command receives in its environment.
+
+A secret default is stored with the version for the installer to use, but
+API responses replace it with \`\`default_set\`\` and never return the value.
+\`\`clear_default\`\` is input-only: it removes a stored secret default.`
 } as const;
 
 export const MessageSchema = {
@@ -1107,6 +1664,43 @@ export const RolesPublicSchema = {
     title: 'RolesPublic'
 } as const;
 
+export const RunDataSelectionSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            title: 'Name'
+        },
+        version_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Version Id'
+        },
+        version: {
+            type: 'string',
+            title: 'Version'
+        },
+        path: {
+            type: 'string',
+            title: 'Path'
+        },
+        content_sha256: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Content Sha256'
+        }
+    },
+    type: 'object',
+    required: ['name', 'version_id', 'version', 'path'],
+    title: 'RunDataSelection',
+    description: 'The exact database version a run mounted.'
+} as const;
+
 export const RunPublicSchema = {
     properties: {
         id: {
@@ -1231,6 +1825,20 @@ export const RunPublicSchema = {
                 }
             ],
             title: 'Command'
+        },
+        data: {
+            anyOf: [
+                {
+                    items: {
+                        '$ref': '#/components/schemas/RunDataSelection'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Data'
         },
         metrics: {
             anyOf: [
@@ -1942,11 +2550,234 @@ export const ToolCreateSchema = {
             type: 'boolean',
             title: 'Enabled',
             default: false
+        },
+        data: {
+            anyOf: [
+                {
+                    items: {
+                        '$ref': '#/components/schemas/ToolDatabaseRef'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Data'
         }
     },
     type: 'object',
     required: ['name', 'command'],
     title: 'ToolCreate'
+} as const;
+
+export const ToolDatabaseAttachSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            title: 'Name'
+        },
+        database_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Database Id'
+        },
+        required: {
+            type: 'boolean',
+            title: 'Required',
+            default: true
+        },
+        default_version_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Default Version Id'
+        }
+    },
+    type: 'object',
+    required: ['name', 'database_id'],
+    title: 'ToolDatabaseAttach'
+} as const;
+
+export const ToolDatabasePublicSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            title: 'Name'
+        },
+        database_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Database Id'
+        },
+        database_name: {
+            type: 'string',
+            title: 'Database Name'
+        },
+        description: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Description'
+        },
+        required: {
+            type: 'boolean',
+            title: 'Required'
+        },
+        default_version_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Default Version Id'
+        },
+        resolved_version_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Resolved Version Id'
+        },
+        versions: {
+            items: {
+                '$ref': '#/components/schemas/DatabaseVersionPublic'
+            },
+            type: 'array',
+            title: 'Versions'
+        },
+        database: {
+            anyOf: [
+                {
+                    '$ref': '#/components/schemas/DatabaseCreate'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        default_version: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Default Version'
+        }
+    },
+    type: 'object',
+    required: ['name', 'database_id', 'database_name', 'required', 'versions'],
+    title: 'ToolDatabasePublic'
+} as const;
+
+export const ToolDatabaseRefSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            title: 'Name'
+        },
+        required: {
+            type: 'boolean',
+            title: 'Required',
+            default: true
+        },
+        default_version: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Default Version'
+        },
+        database_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Database Id'
+        },
+        database: {
+            anyOf: [
+                {
+                    '$ref': '#/components/schemas/DatabaseCreate'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    type: 'object',
+    required: ['name'],
+    title: 'ToolDatabaseRef',
+    description: `One database a tool attaches, by id or by full definition.
+
+\`\`database_id\`\` pins an existing database. \`\`database\`\` is the portable
+form: a tool config carries the definition needed to recreate the database
+on another portal. An existing database with the same name is reused.
+\`\`default_version\`\` names the version a run should use; when the definition
+is carried and that version does not exist, it is created uninstalled.`
+} as const;
+
+export const ToolDatabaseUpdateSchema = {
+    properties: {
+        required: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Required'
+        },
+        default_version_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Default Version Id'
+        }
+    },
+    type: 'object',
+    title: 'ToolDatabaseUpdate'
 } as const;
 
 export const ToolDetailStatsSchema = {
@@ -2453,6 +3284,13 @@ export const ToolPublicSchema = {
             type: 'string',
             format: 'uuid',
             title: 'Id'
+        },
+        data: {
+            items: {
+                '$ref': '#/components/schemas/ToolDatabasePublic'
+            },
+            type: 'array',
+            title: 'Data'
         }
     },
     type: 'object',
@@ -2839,6 +3677,20 @@ export const ToolUpdateSchema = {
                 }
             ],
             title: 'Is Default'
+        },
+        data: {
+            anyOf: [
+                {
+                    items: {
+                        '$ref': '#/components/schemas/ToolDatabaseRef'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Data'
         }
     },
     type: 'object',
@@ -3440,4 +4292,16 @@ export const ValidationErrorSchema = {
     type: 'object',
     required: ['loc', 'msg', 'type'],
     title: 'ValidationError'
+} as const;
+
+export const VersioningSchema = {
+    type: 'string',
+    enum: ['rolling', 'pinned'],
+    title: 'Versioning',
+    description: `How a database gets new versions.
+
+\`\`rolling\`\` databases have no upstream version (a GISAID extract, an MLST
+snapshot): every build is a dated snapshot. \`\`pinned\`\` databases name a
+version upstream (a dated Kraken tarball): adding a version means supplying
+that label and, usually, a new install command.`
 } as const;

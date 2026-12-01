@@ -34,7 +34,7 @@ What the container can reach on the network is set by ``network``:
 
 import shlex
 import shutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 APPTAINER_BIN = "apptainer"
@@ -125,6 +125,7 @@ def sandbox_exec_command(
     input_files: Mapping[str, Path],
     conda_prefix: Path | None,
     data_path: Path | None,
+    data_mounts: Sequence[tuple[Path, str]] = (),
     cpus: int,
     network: str,
     dns: str,
@@ -165,7 +166,10 @@ def sandbox_exec_command(
     if conda_prefix is not None:
         argv += ["--bind", f"{conda_prefix}:{conda_prefix}:ro"]
     if data_path is not None:
-        # Reference data keeps its path, so tool commands that refer to it work.
+        # Legacy reference data keeps its path, so existing commands work.
         argv += ["--bind", f"{data_path}:{data_path}:ro"]
+    for host_path, container_path in data_mounts:
+        # A selected artifact is mounted at the stable path the command sees.
+        argv += ["--bind", f"{host_path}:{container_path}:ro"]
     argv += [image, "/bin/bash", "-c", command]
     return argv

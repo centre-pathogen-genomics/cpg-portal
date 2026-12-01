@@ -3,12 +3,33 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from sqlmodel import Session
+from sqlmodel import Session, select
 
+from app.api.routes import databases as database_routes
 from app.api.routes import tools as tools_routes
-from app.models import Tool, ToolCreate, ToolStatus, ToolUpdate
+from app.models import (
+    Database,
+    DatabaseCreate,
+    DatabaseStatus,
+    DatabaseVersion,
+    DatabaseVersionCreate,
+    Tool,
+    ToolCreate,
+    ToolDatabase,
+    ToolDatabaseAttach,
+    ToolDatabaseRef,
+    ToolStatus,
+    ToolUpdate,
+    User,
+)
 from tests.utils.user import create_random_user
 from tests.utils.utils import random_lower_string
+
+
+def _superuser(db: Session) -> User:
+    user = db.exec(select(User).where(User.is_superuser)).first()
+    assert user is not None
+    return user
 
 
 def _create_tool(*, db: Session, status: ToolStatus) -> Tool:
@@ -274,3 +295,270 @@ def test_read_tools_ranks_a_name_by_the_runs_of_all_its_versions(
     # The default version is the row shown, and its count is the name's total.
     assert tools.data[0].id == fresh.id
     assert tools.data[0].run_count == 10
+
+
+def _database(db: Session, name: str | None = None) -> Database:
+    public = database_routes.create_database(
+        session=db,
+        database_in=DatabaseCreate(
+            name=name or f"db-{random_lower_string()}",
+            install_command="true",
+        ),
+    )
+    row = db.get(Database, public.id)
+    assert row is not None
+    return row
+
+
+def _version(db: Session, database: Database, label: str = "1") -> DatabaseVersion:
+    public = asyncio.run(
+        database_routes.create_database_version(
+            database.id,
+            session=db,
+            version_in=DatabaseVersionCreate(version=label, install=False),
+        )
+    )
+    row = db.get(DatabaseVersion, public.id)
+    assert row is not None
+    return row
+
+
+def test_create_tool_creates_and_attaches_a_database_definition(
+    db: Session,
+) -> None:
+    """A tool config can carry the database it needs, created on the way in."""
+    database_name = f"db-{random_lower_string()}"
+
+    tool = tools_routes.create_tool(
+        session=db,
+        tool_in=ToolCreate(
+            name=f"tool-{random_lower_string()}",
+            command="echo hello",
+            data=[
+                ToolDatabaseRef(
+                    name="db",
+                    database=DatabaseCreate(name=database_name, install_command="true"),
+                    default_version="1",
+                )
+            ],
+        ),
+    )
+
+    database = db.exec(select(Database).where(Database.name == database_name)).one()
+    attachment = db.exec(
+        select(ToolDatabase).where(ToolDatabase.tool_id == tool.id)
+    ).one()
+    assert attachment.database_id == database.id
+    assert attachment.required
+    assert attachment.default_version_id is not None
+    assert [row.database_name for row in tool.data] == [database_name]
+    assert [row.version for row in tool.data[0].versions] == ["1"]
+
+
+def test_create_tool_reuses_an_existing_database_definition(
+    db: Session,
+) -> None:
+    """The same name attaches the database that already exists."""
+    database_name = f"db-{random_lower_string()}"
+    database = _database(db, database_name)
+
+    tool = tools_routes.create_tool(
+        session=db,
+        tool_in=ToolCreate(
+            name=f"tool-{random_lower_string()}",
+            command="echo hello",
+            data=[
+                ToolDatabaseRef(
+                    name="db",
+                    database=DatabaseCreate(
+                        name=database_name, install_command="download-elsewhere"
+                    ),
+                )
+            ],
+        ),
+    )
+
+    databases = db.exec(select(Database).where(Database.name == database_name)).all()
+    assert [candidate.id for candidate in databases] == [database.id]
+    assert [row.database_id for row in tool.data] == [database.id]
+    # The existing template is not overwritten by an imported config.
+    db.refresh(database)
+    assert database.install_command == "true"
+
+
+def test_update_tool_replaces_attachments_only_when_given(db: Session) -> None:
+    database = _database(db)
+    tool = tools_routes.create_tool(
+        session=db,
+        tool_in=ToolCreate(
+            name=f"tool-{random_lower_string()}",
+            command="echo hello",
+            data=[ToolDatabaseRef(name="db", database_id=database.id)],
+        ),
+    )
+
+    kept = tools_routes.update_tool(
+        session=db, tool_id=tool.id, tool_in=ToolUpdate(command="echo hello")
+    )
+    assert [row.database_id for row in kept.data] == [database.id]
+
+    cleared = tools_routes.update_tool(
+        session=db, tool_id=tool.id, tool_in=ToolUpdate(command="echo hello", data=[])
+    )
+    assert cleared.data == []
+
+
+def test_read_tool_includes_attached_databases(db: Session) -> None:
+    database = _database(db)
+    tool = tools_routes.create_tool(
+        session=db,
+        tool_in=ToolCreate(
+            name=f"tool-{random_lower_string()}",
+            command="echo hello",
+            enabled=True,
+            data=[ToolDatabaseRef(name="db", database_id=database.id)],
+        ),
+    )
+
+    public = tools_routes.read_tool_by_name(
+        session=db, current_user=None, tool_name=tool.name, version=None
+    )
+    assert [(row.name, row.database_id) for row in public.data] == [("db", database.id)]
+    # A visitor sees the attachment, not the build template.
+    assert public.data[0].database is None
+
+    managed = tools_routes.read_tool_by_name(
+        session=db,
+        current_user=_superuser(db),
+        tool_name=tool.name,
+        version=None,
+    )
+    assert managed.data[0].database is not None
+    assert managed.data[0].database.install_command == "true"
+
+
+def test_tool_config_round_trips_its_databases(db: Session) -> None:
+    """A tool read from one portal can be created on another as it stands."""
+    database_name = f"db-{random_lower_string()}"
+    tool = tools_routes.create_tool(
+        session=db,
+        tool_in=ToolCreate(
+            name=f"tool-{random_lower_string()}",
+            command="echo hello",
+            enabled=True,
+            data=[
+                ToolDatabaseRef(
+                    name="db",
+                    database=DatabaseCreate(name=database_name, install_command="true"),
+                    default_version="1",
+                )
+            ],
+        ),
+    )
+    exported = tools_routes.read_tool_by_name(
+        session=db, current_user=_superuser(db), tool_name=tool.name, version=None
+    )
+    spec = exported.data[0].database
+    assert spec is not None
+
+    clone = tools_routes.create_tool(
+        session=db,
+        tool_in=ToolCreate(
+            name=f"tool-{random_lower_string()}",
+            command="echo hello",
+            data=[
+                ToolDatabaseRef(
+                    name="db",
+                    database=spec,
+                    default_version=exported.data[0].default_version,
+                )
+            ],
+        ),
+    )
+
+    assert [row.database_id for row in clone.data] == [
+        row.database_id for row in exported.data
+    ]
+    assert clone.data[0].default_version_id == exported.data[0].default_version_id
+    databases = db.exec(select(Database).where(Database.name == database_name)).all()
+    assert len(databases) == 1
+
+
+def test_install_tool_queues_a_missing_required_database(
+    monkeypatch, db: Session
+) -> None:
+    """One click installs the tool and the required database it cannot mount."""
+    tool = _create_tool(db=db, status=ToolStatus.uninstalled)
+    database = _database(db)
+    version = _version(db, database)
+    tools_routes.attach_tool_database(
+        session=db,
+        tool_id=tool.id,
+        attachment=ToolDatabaseAttach(name="db", database_id=database.id),
+    )
+    queued: list[str] = []
+
+    async def fake_tool_task(**_kwargs):
+        return SimpleNamespace(task_id="install-task")
+
+    async def fake_data_task(*, version_id, **_kwargs):
+        queued.append(str(version_id))
+        return SimpleNamespace(task_id="data-task")
+
+    monkeypatch.setattr(tools_routes.install_tool_task, "kiq", fake_tool_task)
+    monkeypatch.setattr(database_routes.install_task, "kiq", fake_data_task)
+
+    asyncio.run(tools_routes.install_tool(session=db, tool_id=tool.id))
+
+    db.refresh(version)
+    assert version.status == DatabaseStatus.install_queued
+    assert queued == [str(version.id)]
+
+
+def test_install_tool_databases_queues_missing_databases(
+    monkeypatch, db: Session
+) -> None:
+    tool = _create_tool(db=db, status=ToolStatus.installed)
+    database = _database(db)
+    version = _version(db, database)
+    tools_routes.attach_tool_database(
+        session=db,
+        tool_id=tool.id,
+        attachment=ToolDatabaseAttach(name="db", database_id=database.id),
+    )
+    queued: list[str] = []
+
+    async def fake_data_task(*, version_id, **_kwargs):
+        queued.append(str(version_id))
+        return SimpleNamespace(task_id="data-task")
+
+    monkeypatch.setattr(database_routes.install_task, "kiq", fake_data_task)
+
+    message = asyncio.run(
+        tools_routes.install_tool_databases(session=db, tool_id=tool.id)
+    )
+
+    db.refresh(version)
+    assert version.status == DatabaseStatus.install_queued
+    assert queued == [str(version.id)]
+    assert "1 database" in message.message
+
+
+def test_install_tool_databases_skips_installed_databases(db: Session) -> None:
+    tool = _create_tool(db=db, status=ToolStatus.installed)
+    database = _database(db)
+    version = _version(db, database)
+    tools_routes.attach_tool_database(
+        session=db,
+        tool_id=tool.id,
+        attachment=ToolDatabaseAttach(name="db", database_id=database.id),
+    )
+    version.status = DatabaseStatus.installed
+    db.add(version)
+    db.commit()
+
+    message = asyncio.run(
+        tools_routes.install_tool_databases(session=db, tool_id=tool.id)
+    )
+
+    assert message.message == "No databases to install"

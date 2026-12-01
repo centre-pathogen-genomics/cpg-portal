@@ -10,6 +10,7 @@ import {
 } from "react-icons/hi"
 import {
   HiCalendarDays,
+  HiOutlineCircleStack,
   HiOutlineClock,
   HiOutlineCpuChip,
   HiOutlineUser,
@@ -109,6 +110,26 @@ function RunMetadata({ run }: { run: RunPublic }) {
       ),
     },
   ]
+
+  // The exact database versions the run mounted, so its provenance is visible
+  // without opening the command.
+  if (run.data?.length)
+    items.push({
+      icon: <HiOutlineCircleStack />,
+      title: "Databases",
+      value: (
+        <div className="flex flex-wrap gap-1">
+          {run.data.map((selection) => (
+            <Badge
+              key={`${selection.name}-${selection.version_id}`}
+              variant="outline"
+            >
+              {selection.name} v{selection.version}
+            </Badge>
+          ))}
+        </div>
+      ),
+    })
 
   if (run.shared)
     items.push({

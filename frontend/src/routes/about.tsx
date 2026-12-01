@@ -75,9 +75,9 @@ function About() {
     ],
   ]
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background w-full">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background w-full">
       <MainMenuBar />
-      <main className="flex-1 overflow-auto px-4 py-10">
+      <main className="min-h-0 flex-1 overflow-auto px-4 py-10">
         <div className="mx-auto max-w-4xl space-y-4">
           <RouterLink to="/" className="mb-4 flex justify-center">
             <img

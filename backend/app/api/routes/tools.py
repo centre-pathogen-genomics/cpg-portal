@@ -5,19 +5,36 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException, Query, Request, Response
-from sqlalchemy import or_, update
-from sqlmodel import Session, col, func, select
+from sqlalchemy import desc, or_, update
+from sqlmodel import Session, col, delete, func, select
 
+from app import databases as data_service
 from app.api.deps import CurrentUser, CurrentUserOrAnonymous, SessionDep
 from app.api.permission_router import PermissionAPIRouter
+from app.api.routes.databases import (
+    clean_mount_name,
+    find_or_create_database,
+    find_or_create_version,
+    queue_install,
+    version_public,
+)
 from app.api.routes.runner import PLATFORM_IMAGE_ARCH
 from app.conda import CondaEnvManger
 from app.core.config import settings
 from app.core.urls import public_base_url
 from app.models import (
+    Database,
+    DatabaseCreate,
+    DatabaseVersion,
+    DatabaseVersionPublic,
     Message,
     Tool,
     ToolCreate,
+    ToolDatabase,
+    ToolDatabaseAttach,
+    ToolDatabasePublic,
+    ToolDatabaseRef,
+    ToolDatabaseUpdate,
     ToolPublic,
     ToolsPublic,
     ToolStatus,
@@ -210,7 +227,7 @@ def read_tool_with_favourite(
             # A tool that is disabled, or not one a visitor may see, reads as
             # missing rather than as a server error.
             raise HTTPException(status_code=404, detail="Tool not found")
-        return tool
+        return _tool_public(session, tool, include_definition=False)
     query = select(
         Tool, UserFavouriteToolsLink.tool_id.label("favourited_tool_id")
     ).join(
@@ -236,9 +253,12 @@ def read_tool_with_favourite(
         not tool.enabled or tool.status not in VISIBLE_TOOL_STATUSES
     ):
         raise HTTPException(status_code=403, detail="Tool is disabled")
-    tool_public = ToolPublic.from_orm(tool)
-    tool_public.favourited = favourited_tool_id is not None
-    return tool_public
+    return _tool_public(
+        session,
+        tool,
+        favourited=favourited_tool_id is not None,
+        include_definition=bool(current_user and current_user.is_superuser),
+    )
 
 
 @router.get("/name/{tool_name}", public=True, response_model=ToolPublic)
@@ -286,7 +306,318 @@ def read_tool_versions(
     tools = session.exec(query).all()
     if not tools:
         raise HTTPException(status_code=404, detail="Tool not found")
-    return tools
+    include_definition = bool(current_user and current_user.is_superuser)
+    return [
+        _tool_public(session, tool, include_definition=include_definition)
+        for tool in tools
+    ]
+
+
+def _tool_databases_public(
+    session: Session,
+    tool_id: uuid.UUID,
+    *,
+    include_log: bool = False,
+    include_definition: bool = False,
+) -> list[ToolDatabasePublic]:
+    attachments = session.exec(
+        select(ToolDatabase)
+        .where(ToolDatabase.tool_id == tool_id)
+        .order_by(ToolDatabase.name)
+    ).all()
+    rows: list[ToolDatabasePublic] = []
+    for attachment in attachments:
+        database = session.get(Database, attachment.database_id)
+        if database is None:
+            continue
+        versions = session.exec(
+            select(DatabaseVersion)
+            .where(DatabaseVersion.database_id == database.id)
+            .order_by(desc(DatabaseVersion.created_at))
+        ).all()
+        resolved = data_service.resolved_version(session, attachment)
+        pinned = (
+            session.get(DatabaseVersion, attachment.default_version_id)
+            if attachment.default_version_id is not None
+            else None
+        )
+        public_versions: list[DatabaseVersionPublic] = []
+        for version in versions:
+            item = version_public(version)
+            if not include_log:
+                item.installation_log = None
+            public_versions.append(item)
+        rows.append(
+            ToolDatabasePublic(
+                name=attachment.name,
+                database_id=database.id,
+                database_name=database.name,
+                description=database.description,
+                required=attachment.required,
+                default_version_id=attachment.default_version_id,
+                resolved_version_id=resolved.id if resolved is not None else None,
+                versions=public_versions,
+                database=(
+                    DatabaseCreate(
+                        name=database.name,
+                        description=database.description,
+                        install_command=database.install_command,
+                        size_bytes=database.size_bytes,
+                        install_vars=data_service.public_install_vars(
+                            database.install_vars
+                        ),
+                        versioning=database.versioning,
+                        update_interval_days=database.update_interval_days,
+                    )
+                    if include_definition
+                    else None
+                ),
+                default_version=pinned.version if pinned is not None else None,
+            )
+        )
+    return rows
+
+
+def _tool_public(
+    session: Session,
+    tool: Tool,
+    *,
+    favourited: bool = False,
+    include_definition: bool = False,
+) -> ToolPublic:
+    """A tool with its attached databases, for every read and write response.
+
+    ``include_definition`` adds each database's build template, so a maintainer
+    can take the response to another portal and recreate the tool there.
+    """
+    public = ToolPublic.from_orm(tool)
+    public.favourited = favourited
+    public.data = _tool_databases_public(
+        session, tool.id, include_definition=include_definition
+    )
+    return public
+
+
+def _attachment(session: Session, tool_id: uuid.UUID, name: str) -> ToolDatabase | None:
+    return session.exec(
+        select(ToolDatabase).where(
+            ToolDatabase.tool_id == tool_id, ToolDatabase.name == name
+        )
+    ).first()
+
+
+def _resolve_data_ref(
+    session: Session, ref: ToolDatabaseRef
+) -> tuple[Database, DatabaseVersion | None]:
+    """The database a ref names, and the version it pins when it names one."""
+    if (ref.database_id is None) == (ref.database is None):
+        raise HTTPException(
+            status_code=400,
+            detail="Attach a database by `database_id` or by `database`, not both",
+        )
+    if ref.database_id is not None:
+        database = session.get(Database, ref.database_id)
+        if database is None:
+            raise HTTPException(status_code=404, detail="Database not found")
+    else:
+        assert ref.database is not None
+        database = find_or_create_database(session, ref.database)
+
+    pinned: DatabaseVersion | None = None
+    if ref.default_version:
+        if ref.database is not None:
+            # A carried definition can recreate the version it was built
+            # against; it is not installed until an administrator does that.
+            pinned = find_or_create_version(
+                session,
+                database,
+                ref.default_version,
+                install_command=ref.database.install_command,
+                install_vars=ref.database.install_vars,
+            )
+        else:
+            pinned = session.exec(
+                select(DatabaseVersion).where(
+                    DatabaseVersion.database_id == database.id,
+                    DatabaseVersion.version == ref.default_version,
+                )
+            ).first()
+            if pinned is None:
+                raise HTTPException(
+                    status_code=404, detail="Database version not found"
+                )
+    return database, pinned
+
+
+def _apply_tool_data(session: Session, tool: Tool, refs: list[ToolDatabaseRef]) -> None:
+    """Attach every ref, creating any database definition that does not exist."""
+    for ref in refs:
+        name = clean_mount_name(ref.name)
+        database, pinned = _resolve_data_ref(session, ref)
+        existing = _attachment(session, tool.id, name)
+        if existing is None:
+            existing = ToolDatabase(
+                tool_id=tool.id,
+                name=name,
+                database_id=database.id,
+                required=ref.required,
+                default_version_id=pinned.id if pinned is not None else None,
+            )
+            session.add(existing)
+        else:
+            if existing.database_id != database.id:
+                # A different database under the same mount name starts
+                # without a pin: the old version belongs to the old database.
+                existing.database_id = database.id
+                existing.default_version_id = None
+            existing.required = ref.required
+            if pinned is not None:
+                existing.default_version_id = pinned.id
+            session.add(existing)
+        session.flush()
+
+
+@router.get(
+    "/{tool_id}/databases",
+    public=True,
+    response_model=list[ToolDatabasePublic],
+)
+def read_tool_databases(
+    *,
+    session: SessionDep,
+    tool_id: uuid.UUID,
+    current_user: CurrentUserOrAnonymous = None,
+) -> Any:
+    """The databases this tool mounts and whether a version is installed."""
+    if session.get(Tool, tool_id) is None:
+        raise HTTPException(status_code=404, detail="Tool not found")
+    is_superuser = bool(current_user and current_user.is_superuser)
+    return _tool_databases_public(
+        session,
+        tool_id,
+        include_log=is_superuser,
+        include_definition=is_superuser,
+    )
+
+
+@router.post("/{tool_id}/databases", action="update", response_model=Message)
+def attach_tool_database(
+    *,
+    session: SessionDep,
+    tool_id: uuid.UUID,
+    attachment: ToolDatabaseAttach,
+) -> Any:
+    """Attach a database under a mount name, optionally pinning a version.
+
+    Attaching the same name again updates it. Without a pinned default, runs
+    use the newest installed version, so a new snapshot rolls out as soon as it
+    is installed.
+    """
+    if session.get(Tool, tool_id) is None:
+        raise HTTPException(status_code=404, detail="Tool not found")
+    name = clean_mount_name(attachment.name)
+    database = session.get(Database, attachment.database_id)
+    if database is None:
+        raise HTTPException(status_code=404, detail="Database not found")
+    pinned = None
+    if attachment.default_version_id is not None:
+        pinned = session.get(DatabaseVersion, attachment.default_version_id)
+        if pinned is None or pinned.database_id != database.id:
+            raise HTTPException(
+                status_code=400,
+                detail="The default version does not belong to this database",
+            )
+
+    existing = _attachment(session, tool_id, name)
+    if existing is None:
+        existing = ToolDatabase(
+            tool_id=tool_id,
+            name=name,
+            database_id=database.id,
+            required=attachment.required,
+            default_version_id=pinned.id if pinned is not None else None,
+        )
+        session.add(existing)
+    else:
+        existing.database_id = database.id
+        existing.required = attachment.required
+        existing.default_version_id = pinned.id if pinned is not None else None
+        session.add(existing)
+    session.commit()
+    return Message(message=f"Database `{database.name}` attached as `{name}`")
+
+
+@router.patch("/{tool_id}/databases/{name}", action="update", response_model=Message)
+def update_tool_database(
+    *,
+    session: SessionDep,
+    tool_id: uuid.UUID,
+    name: str,
+    attachment_in: ToolDatabaseUpdate,
+) -> Any:
+    """Change whether a database is required or which version it pins."""
+    existing = _attachment(session, tool_id, name)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Tool database not found")
+    data = attachment_in.model_dump(exclude_unset=True)
+    if "required" in data and data["required"] is not None:
+        existing.required = bool(data["required"])
+    if "default_version_id" in data:
+        version_id = data["default_version_id"]
+        if version_id is not None:
+            version = session.get(DatabaseVersion, version_id)
+            if version is None or version.database_id != existing.database_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="The default version does not belong to this database",
+                )
+        existing.default_version_id = version_id
+    session.add(existing)
+    session.commit()
+    return Message(message=f"Database `{name}` updated")
+
+
+@router.post("/{tool_id}/databases/install", action="update", response_model=Message)
+async def install_tool_databases(*, session: SessionDep, tool_id: uuid.UUID) -> Any:
+    """Install the version each attachment would use, when none is installed.
+
+    One button for the common case: a tool that is installed but whose database
+    was uninstalled, failed, or never built. A database with no version at all
+    is skipped; an administrator adds its first version in Admin > Databases.
+    """
+    tool = session.get(Tool, tool_id)
+    if tool is None:
+        raise HTTPException(status_code=404, detail="Tool not found")
+
+    queued = 0
+    for version in data_service.versions_to_install(session, tool):
+        try:
+            await queue_install(session, version, {})
+            queued += 1
+        except HTTPException:
+            # The version keeps the failure in its status and log; the other
+            # databases still get their install.
+            continue
+
+    if queued == 0:
+        return Message(message="No databases to install")
+    noun = "database" if queued == 1 else "databases"
+    return Message(message=f"Queued {queued} {noun} for install")
+
+
+@router.delete("/{tool_id}/databases/{name}", action="delete", response_model=Message)
+def detach_tool_database(
+    *,
+    session: SessionDep,
+    tool_id: uuid.UUID,
+    name: str,
+) -> Any:
+    existing = _attachment(session, tool_id, name)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Tool database not found")
+    session.delete(existing)
+    session.commit()
+    return Message(message=f"Database `{name}` detached from the tool")
 
 
 # The desktop app is built per host OS and CPU, and every build carries one
@@ -390,6 +721,15 @@ def download_runner_pack(
     # Anonymous lookups hand back the row, signed-in ones a validated model.
     if not isinstance(tool, ToolPublic):
         tool = ToolPublic.model_validate(tool)
+    if session.exec(
+        select(ToolDatabase).where(ToolDatabase.tool_id == tool.id)
+    ).first():
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This tool needs reference data, which the runner does not support yet"
+            ),
+        )
     docker_arch = PLATFORM_IMAGE_ARCH[platform]
     runtime_sha = (
         Path(settings.RUNNER_ARTIFACTS_PATH) / "runtime" / f"{docker_arch}.tar.sha256"
@@ -527,6 +867,30 @@ def _validate_cpus(
         )
 
 
+# Command templates get these from the run's selected data, not from a
+# parameter; a parameter with the same name would be silently overridden.
+RESERVED_PARAM_NAMES = {"database", "databases"}
+
+
+def _validate_param_names(params) -> None:
+    for param in params or []:
+        name = (
+            param.name
+            if hasattr(param, "name")
+            else param.get("name")
+            if isinstance(param, dict)
+            else None
+        )
+        if name in RESERVED_PARAM_NAMES:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Parameter name `{name}` is reserved for the run's "
+                    "selected database"
+                ),
+            )
+
+
 def _tool_name_taken(
     session: Session, name: str, version: str, exclude_id: uuid.UUID | None = None
 ) -> bool:
@@ -572,6 +936,7 @@ def create_tool(
     Create new tool along with its params.
     """
     _validate_cpus(tool_in.min_cpus, tool_in.max_cpus, tool_in.default_cpus)
+    _validate_param_names(tool_in.params)
     if _tool_name_taken(session, tool_in.name, tool_in.version or ""):
         raise HTTPException(
             status_code=400,
@@ -581,16 +946,18 @@ def create_tool(
         )
     # The JSON columns keep plain dicts, so the validated models are dumped
     # instead of passed on: a `Param` model is not JSON serialisable for the
-    # database.
-    tool_data = tool_in.model_dump()
+    # database. Attachments are their own table, applied below.
+    tool_data = tool_in.model_dump(exclude={"data"})
     tool_data["version"] = tool_in.version or ""
     tool = Tool(**tool_data)
     session.add(tool)
+    if tool_in.data:
+        _apply_tool_data(session, tool, tool_in.data)
     _set_tool_default(session, tool, tool_in.is_default or False)
     session.commit()
     session.refresh(tool)
 
-    return tool
+    return _tool_public(session, tool, include_definition=True)
 
 
 @router.post("/{tool_id}/versions", action="create", response_model=ToolPublic)
@@ -645,7 +1012,23 @@ def create_tool_version(
     session.add(new_tool)
     session.commit()
     session.refresh(new_tool)
-    return new_tool
+
+    attachments = session.exec(
+        select(ToolDatabase).where(ToolDatabase.tool_id == tool.id)
+    ).all()
+    for attachment in attachments:
+        session.add(
+            ToolDatabase(
+                tool_id=new_tool.id,
+                name=attachment.name,
+                database_id=attachment.database_id,
+                required=attachment.required,
+                default_version_id=attachment.default_version_id,
+            )
+        )
+    if attachments:
+        session.commit()
+    return _tool_public(session, new_tool, include_definition=True)
 
 
 @router.post("/{tool_id}/enable", action="update", response_model=Message)
@@ -777,6 +1160,16 @@ async def install_tool(
     if tool.status in {ToolStatus.install_queued, ToolStatus.installing}:
         raise HTTPException(status_code=400, detail="Tool is already being installed")
 
+    # Installing a tool also builds the required databases it cannot mount yet:
+    # without them every run is refused, so one click buys a usable tool.
+    for version in data_service.versions_to_install(session, tool, required_only=True):
+        try:
+            await queue_install(session, version, {})
+        except HTTPException:
+            # The version keeps the failure in its status and log, and the tool
+            # install goes ahead so its environment is ready meanwhile.
+            continue
+
     if tool.conda_env is None:
         tool.status = ToolStatus.installed
         session.add(tool)
@@ -835,11 +1228,17 @@ def update_tool(
     if not tool:
         raise HTTPException(status_code=404, detail="Tool not found")
     tool_data = tool_in.dict(exclude_unset=True)
+    # Attachments live in their own table; an explicit list replaces the set,
+    # while omitting it leaves whatever the tool already has.
+    data_refs = tool_in.data if "data" in tool_in.model_fields_set else None
+    tool_data.pop("data", None)
     _validate_cpus(
         tool_data.get("min_cpus", tool.min_cpus),
         tool_data.get("max_cpus", tool.max_cpus),
         tool_data.get("default_cpus", tool.default_cpus),
     )
+    if "params" in tool_data:
+        _validate_param_names(tool_data["params"])
     new_name = tool_data.get("name", tool.name)
     new_version = tool_data.get("version") or ""
     if _tool_name_taken(session, new_name, new_version, exclude_id=tool.id):
@@ -853,11 +1252,15 @@ def update_tool(
     if "version" in tool_data or "name" in tool_data:
         tool.version = new_version
     session.add(tool)
+    if data_refs is not None:
+        session.exec(delete(ToolDatabase).where(ToolDatabase.tool_id == tool.id))
+        session.flush()
+        _apply_tool_data(session, tool, data_refs)
     if requested_default is not None:
         _set_tool_default(session, tool, bool(requested_default))
     session.commit()
     session.refresh(tool)
-    return tool
+    return _tool_public(session, tool, include_definition=True)
 
 
 @router.delete("/{tool_id}", response_model=Message)

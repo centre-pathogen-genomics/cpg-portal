@@ -33,7 +33,12 @@ export const Route = createFileRoute("/_layout")({
 function Layout() {
   return (
     <FileLoaderProvider loader={portalFileLoader}>
-      <div className="flex h-screen flex-col overflow-hidden bg-background">
+      {/*
+        `dvh`, not `vh`: on mobile browsers the URL bar and toolbar are part of
+        100vh, so a `h-screen` shell puts the bottom of the scroll area behind
+        them and the last form controls become unreachable.
+      */}
+      <div className="flex h-dvh flex-col overflow-hidden bg-background">
         <ScrollRestoration />
         <MainMenuBar />
         <main className="min-h-0 flex-1 overflow-auto">

@@ -4,11 +4,23 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, Query
+from sqlalchemy import or_
 from sqlmodel import Session, SQLModel, and_, func, select
 
 from app.api.deps import SessionDep
 from app.api.permission_router import PermissionAPIRouter
-from app.models import File, Run, RunStatus, Tool, ToolPublic, User, UserPublic
+from app.models import (
+    DatabaseStatus,
+    DatabaseVersion,
+    File,
+    Run,
+    RunStatus,
+    Tool,
+    ToolDatabase,
+    ToolPublic,
+    User,
+    UserPublic,
+)
 
 router = PermissionAPIRouter(resource="stats")
 
@@ -292,6 +304,57 @@ def _get_file_stats(
     )
 
 
+def _tools_missing_required_data() -> Any:
+    """Ids of tools with a required database that has no usable version.
+
+    A pinned default only counts when that exact version is installed; an
+    unpinned attachment is satisfied by any installed version.
+    """
+    installed = (
+        select(ToolDatabase.tool_id, ToolDatabase.name)
+        .join(
+            DatabaseVersion,
+            DatabaseVersion.database_id == ToolDatabase.database_id,
+        )
+        .where(DatabaseVersion.status == DatabaseStatus.installed)
+        .where(
+            or_(
+                ToolDatabase.default_version_id.is_(None),
+                DatabaseVersion.id == ToolDatabase.default_version_id,
+            )
+        )
+        .distinct()
+        .subquery()
+    )
+    return (
+        select(ToolDatabase.tool_id)
+        .where(ToolDatabase.required.is_(True))
+        .where(
+            ~select(installed.c.tool_id)
+            .where(
+                installed.c.tool_id == ToolDatabase.tool_id,
+                installed.c.name == ToolDatabase.name,
+            )
+            .exists()
+        )
+        .distinct()
+    )
+
+
+def _count_available_tools(session: Session) -> int:
+    """Enabled tools that can run: every required database is installed.
+
+    A tool whose required database is missing cannot start a run, so its
+    environment being installed does not make it available.
+    """
+    return session.exec(
+        select(func.count())
+        .select_from(Tool)
+        .where(Tool.enabled)
+        .where(Tool.id.not_in(_tools_missing_required_data()))
+    ).one()
+
+
 def _get_tool_stats(
     session: Session,
     *,
@@ -299,9 +362,7 @@ def _get_tool_stats(
     end: datetime | None = None,
 ) -> ToolStats:
     total_tools = session.exec(select(func.count()).select_from(Tool)).one()
-    enabled_tools = session.exec(
-        select(func.count()).select_from(Tool).where(Tool.enabled)
-    ).one()
+    enabled_tools = _count_available_tools(session)
     tools_by_status = {
         status.value: count
         for status, count in session.exec(
@@ -400,9 +461,7 @@ def get_stats_summary(
 ) -> StatsResponse:
     total_users = session.exec(select(func.count()).select_from(User)).one()
     total_tools = session.exec(select(func.count()).select_from(Tool)).one()
-    enabled_tools = session.exec(
-        select(func.count()).select_from(Tool).where(Tool.enabled)
-    ).one()
+    enabled_tools = _count_available_tools(session)
     total_runs = session.exec(select(func.count()).select_from(Run)).one()
     running_runs = session.exec(
         select(func.count()).select_from(Run).where(Run.status == RunStatus.running)

@@ -51,6 +51,7 @@ import {
 import AddUser from "@/components/Admin/AddUser"
 import CreateTool from "@/components/Admin/CreateTool"
 import { columns, type UserTableData } from "@/components/Admin/columns"
+import DatabasesSection from "@/components/Admin/DatabasesSection"
 import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog"
 import { DataTable } from "@/components/Common/DataTable"
 import PendingUsers from "@/components/Pending/PendingUsers"
@@ -1087,6 +1088,16 @@ function AdminDashboard() {
           <LlmSettingsPanel />
           <QueueControls />
         </div>
+      </section>
+
+      <section id="databases" className="mt-8">
+        <div className="mb-5">
+          <h2 className="text-2xl font-bold">Databases</h2>
+          <p className="text-sm text-muted-foreground">
+            Create, install and update reference databases shared by tools.
+          </p>
+        </div>
+        <DatabasesSection />
       </section>
 
       <section className="mt-8">

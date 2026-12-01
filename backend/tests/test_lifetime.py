@@ -16,6 +16,10 @@ from tests.utils.user import create_random_user
 from tests.utils.utils import random_lower_string
 
 
+async def _fake_data_kiq(version_id: uuid.UUID):
+    return SimpleNamespace(task_id=f"data-task-{version_id}")
+
+
 def test_recover_interrupted_tasks_requeues_and_marks_interrupted(
     monkeypatch, db: Session
 ) -> None:
@@ -38,6 +42,7 @@ def test_recover_interrupted_tasks_requeues_and_marks_interrupted(
     monkeypatch.setattr("app.tasks.run_tool.kiq", fake_run_kiq)
     monkeypatch.setattr(lifetime.install_tool, "kiq", fake_install_kiq)
     monkeypatch.setattr(lifetime.update_tool, "kiq", fake_update_kiq)
+    monkeypatch.setattr(lifetime.install_database_version, "kiq", _fake_data_kiq)
 
     app_settings = get_or_create_app_settings(db)
     app_settings.queue_paused = False
@@ -176,6 +181,7 @@ def test_recover_interrupted_tasks_does_not_requeue_pending_runs_when_paused(
     monkeypatch.setattr("app.tasks.run_tool.kiq", fake_run_kiq)
     monkeypatch.setattr(lifetime.install_tool, "kiq", fake_install_kiq)
     monkeypatch.setattr(lifetime.update_tool, "kiq", fake_update_kiq)
+    monkeypatch.setattr(lifetime.install_database_version, "kiq", _fake_data_kiq)
 
     app_settings = get_or_create_app_settings(db)
     app_settings.queue_paused = True
@@ -272,6 +278,7 @@ def test_recovery_holds_the_dispatch_lock_while_redispatching(
     monkeypatch.setattr("app.tasks.run_tool.kiq", fake_run_kiq)
     monkeypatch.setattr(lifetime.install_tool, "kiq", fake_install_kiq)
     monkeypatch.setattr(lifetime.update_tool, "kiq", fake_update_kiq)
+    monkeypatch.setattr(lifetime.install_database_version, "kiq", _fake_data_kiq)
 
     errors: list[BaseException] = []
 

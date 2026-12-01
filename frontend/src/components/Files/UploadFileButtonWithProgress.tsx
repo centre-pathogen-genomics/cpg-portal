@@ -6,11 +6,11 @@ import type React from "react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { HiDocumentArrowUp } from "react-icons/hi2"
 import { Button } from "@/components/ui/button"
+import { humanReadableFileSize } from "@/lib/format"
 import type { FilePublic } from "../../client"
 import { createPairMutation } from "../../client/@tanstack/react-query.gen"
 import { useUpload } from "../../context/UploadContext"
 import useCustomToast from "../../hooks/useCustomToast"
-import { humanReadableFileSize } from "@/lib/format"
 import UploadProgress from "./UploadProgress" // Import the reusable component
 import { groupPairEndReadFiles } from "./utils"
 
@@ -310,40 +310,32 @@ const FileUpload = ({
     setIsDragging(true)
   }
 
-  const handleDropZoneKeyDown = (
-    event: React.KeyboardEvent<HTMLDivElement>,
-  ) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault()
-      handleButtonClick()
-    }
-  }
   if (dragAndDrop) {
     return (
       <div className="flex w-full flex-col items-center">
-        <div
-          className={`relative flex h-[150px] w-full cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed bg-secondary p-4 text-center hover:border-blue-400 ${isDragging ? "border-blue-400" : "border-gray-300 dark:border-gray-600"}`}
-          role="button"
-          tabIndex={0}
-          onClick={handleButtonClick}
-          onDrop={handleButtonDrop}
-          onDragEnter={handleDropZoneDragEnter}
-          onDragOver={handleButtonDragOver}
-          onKeyDown={handleDropZoneKeyDown}
-        >
-          <HiDocumentArrowUp className="mb-2 size-10 text-muted-foreground" />
-          <div className="text-muted-foreground">
-            {isDragging ? (
-              <b>Drop here to upload!</b>
-            ) : (
-              <span>
-                <b>Upload a file</b> or drag and drop
-              </span>
-            )}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Max file size {humanReadableFileSize(MAX_FILE_UPLOAD_SIZE)}
-          </p>
+        <div className="relative w-full">
+          <button
+            type="button"
+            className={`flex h-[150px] w-full cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed bg-secondary p-4 text-center hover:border-blue-400 ${isDragging ? "border-blue-400" : "border-gray-300 dark:border-gray-600"}`}
+            onClick={handleButtonClick}
+            onDrop={handleButtonDrop}
+            onDragEnter={handleDropZoneDragEnter}
+            onDragOver={handleButtonDragOver}
+          >
+            <HiDocumentArrowUp className="mb-2 size-10 text-muted-foreground" />
+            <span className="block text-muted-foreground">
+              {isDragging ? (
+                <b>Drop here to upload!</b>
+              ) : (
+                <span>
+                  <b>Upload a file</b> or drag and drop
+                </span>
+              )}
+            </span>
+            <span className="block text-sm text-muted-foreground">
+              Max file size {humanReadableFileSize(MAX_FILE_UPLOAD_SIZE)}
+            </span>
+          </button>
           <input
             type="file"
             ref={fileInputRef}

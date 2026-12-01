@@ -130,6 +130,7 @@ services:
       - app-storage-data:/storage
       - app-conda-data:/conda
       - app-sandbox-data:/apptainer
+      - app-data-artifacts:/data-artifacts
       - ./DB:/DB # Mount the DB folder to share external databases with the backend container.
       # Prebuilt CPG Runner artifacts: runtime images and per-platform app bundles.
       - ${RUNNER_ARTIFACTS_DIR:-./runner/artifacts}:/runner-artifacts:ro
@@ -309,6 +310,7 @@ volumes:
   app-storage-data:
   app-conda-data:
   app-sandbox-data:
+  app-data-artifacts:
 
 networks:
   traefik-public:

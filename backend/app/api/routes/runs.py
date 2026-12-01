@@ -8,6 +8,7 @@ from fastapi import HTTPException, Query, status
 from sqlalchemy import and_, desc
 from sqlmodel import Session, func, select
 
+from app import databases as data_service
 from app.api.deps import CurrentUser, SessionDep
 from app.api.permission_router import PermissionAPIRouter
 from app.core.file_types import FileTypeEnum
@@ -146,6 +147,7 @@ async def create_run(
     current_user: CurrentUser,
     tool_id: uuid.UUID,
     params: dict,
+    data: list[dict] | None = None,
     tags: list[str] = None,
     email_on_completion: bool = False,
     name: str = None,
@@ -166,6 +168,13 @@ async def create_run(
         raise HTTPException(status_code=403, detail="Tool is disabled")
     if tool.status == ToolStatus.uninstalled:
         raise HTTPException(status_code=409, detail="Tool is not installed")
+
+    try:
+        data_selections = data_service.resolve_run_data(session, tool, data)
+    except data_service.DataNotInstalled as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Threads: between the tool's minimum and maximum, where a missing maximum
     # means the user's own limit is the maximum, and everyone but
@@ -420,7 +429,7 @@ async def create_run(
 
     # create command
     try:
-        cmd = render_command(tool.command, normalized_params, cpus)
+        cmd = render_command(tool.command, normalized_params, cpus, data_selections)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -433,6 +442,7 @@ async def create_run(
         status="pending",
         cpus=cpus,
         params=normalized_params,
+        data=data_selections,
         # A file given to two parameters is listed twice; the worker links it once.
         input_file_ids=list(dict.fromkeys(str(file.id) for file in files)),
         param_files=param_file_ids,

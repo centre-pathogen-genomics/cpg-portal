@@ -1,13 +1,27 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Session
 
+from app.api.routes.databases import create_database, create_database_version
 from app.api.routes.stats import (
     get_system_stats,
     get_tool_detail_stats,
     get_user_detail_stats,
 )
-from app.models import Run, RunRecord, RunStatus, Tool, ToolStatus
+from app.api.routes.tools import attach_tool_database
+from app.models import (
+    DatabaseCreate,
+    DatabaseStatus,
+    DatabaseVersion,
+    DatabaseVersionCreate,
+    Run,
+    RunRecord,
+    RunStatus,
+    Tool,
+    ToolDatabaseAttach,
+    ToolStatus,
+)
 from app.run_records import is_terminal, record_run
 from tests.utils.user import create_random_user
 from tests.utils.utils import random_lower_string
@@ -227,3 +241,42 @@ def test_favourites_aggregate_across_versions(db: Session) -> None:
 
     stats = get_system_stats(session=db, start=None, end=None)
     assert {item.name: item.count for item in stats.tools.most_favourited}[name] == 3
+
+
+def test_a_tool_with_uninstalled_required_data_is_not_available(
+    db: Session,
+) -> None:
+    """A required database that is missing keeps the tool out of the count."""
+    tool = _create_tool(db)
+    before = get_system_stats(session=db, start=None, end=None).tools.enabled
+    database_public = create_database(
+        session=db,
+        database_in=DatabaseCreate(
+            name=f"db-{random_lower_string()}",
+            install_command="true",
+        ),
+    )
+    version_public = asyncio.run(
+        create_database_version(
+            database_public.id,
+            session=db,
+            version_in=DatabaseVersionCreate(version="1", install=False),
+        )
+    )
+    attach_tool_database(
+        session=db,
+        tool_id=tool.id,
+        attachment=ToolDatabaseAttach(name="db", database_id=database_public.id),
+    )
+
+    enabled = get_system_stats(session=db, start=None, end=None).tools.enabled
+    assert enabled == before - 1
+
+    version = db.get(DatabaseVersion, version_public.id)
+    assert version is not None
+    version.status = DatabaseStatus.installed
+    db.add(version)
+    db.commit()
+
+    enabled = get_system_stats(session=db, start=None, end=None).tools.enabled
+    assert enabled == before

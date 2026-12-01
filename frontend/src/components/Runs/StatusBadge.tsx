@@ -36,6 +36,7 @@ export function StatusIcon({
     <span
       className={cn("inline-flex items-center", styles[status], className)}
       title={status}
+      role="img"
       aria-label={status}
     >
       {icons[status]}

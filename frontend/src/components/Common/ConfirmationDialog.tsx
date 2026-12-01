@@ -34,6 +34,10 @@ export function ConfirmationDialog({
 }: ConfirmationDialogProps) {
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    // A dialog rendered inside another form (e.g. the tool editor) keeps its
+    // confirm submit in the React tree: without this, the outer form submits
+    // too, so detaching a database would also save the tool.
+    event.stopPropagation()
     onConfirm()
   }
 

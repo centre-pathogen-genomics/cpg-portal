@@ -92,6 +92,12 @@ export type BodyRunsCreateRun = {
         [key: string]: unknown;
     };
     /**
+     * Data
+     */
+    data?: Array<{
+        [key: string]: unknown;
+    }> | null;
+    /**
      * Tags
      */
     tags?: Array<string>;
@@ -133,6 +139,261 @@ export type CountItem = {
      * Count
      */
     count: number;
+};
+
+/**
+ * DataInstallRequest
+ * Values the admin supplies for one install.
+ *
+ * They are written to a short-lived, owner-only file on the shared artifact
+ * volume and passed to the worker as a path, so the broker never carries the
+ * values themselves.
+ */
+export type DataInstallRequest = {
+    /**
+     * Vars
+     */
+    vars?: {
+        [key: string]: string;
+    };
+};
+
+/**
+ * DatabaseCreate
+ */
+export type DatabaseCreate = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Install Command
+     */
+    install_command: string;
+    /**
+     * Size Bytes
+     */
+    size_bytes?: number | null;
+    /**
+     * Install Vars
+     */
+    install_vars?: Array<InstallVar> | null;
+    versioning?: Versioning;
+    /**
+     * Update Interval Days
+     */
+    update_interval_days?: number | null;
+};
+
+/**
+ * DatabasePublic
+ */
+export type DatabasePublic = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Install Command
+     */
+    install_command: string;
+    /**
+     * Size Bytes
+     */
+    size_bytes?: number | null;
+    /**
+     * Install Vars
+     */
+    install_vars?: Array<InstallVar> | null;
+    versioning: Versioning;
+    /**
+     * Update Interval Days
+     */
+    update_interval_days?: number | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Versions
+     */
+    versions: Array<DatabaseVersionPublic>;
+    /**
+     * Tools
+     */
+    tools: Array<DatabaseTool>;
+    /**
+     * Is Stale
+     */
+    is_stale: boolean;
+};
+
+/**
+ * DatabaseStatus
+ */
+export type DatabaseStatus = 'uninstalled' | 'install_queued' | 'installing' | 'installed' | 'failed';
+
+/**
+ * DatabaseTool
+ * One tool version that mounts a database, for the admin overview.
+ */
+export type DatabaseTool = {
+    /**
+     * Tool Id
+     */
+    tool_id: string;
+    /**
+     * Tool Name
+     */
+    tool_name: string;
+    /**
+     * Tool Version
+     */
+    tool_version: string;
+    /**
+     * Mount Name
+     */
+    mount_name: string;
+    /**
+     * Required
+     */
+    required: boolean;
+    /**
+     * Default Version Id
+     */
+    default_version_id?: string | null;
+};
+
+/**
+ * DatabaseUpdate
+ * Editable parts of a database's build template.
+ */
+export type DatabaseUpdate = {
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Install Command
+     */
+    install_command?: string | null;
+    /**
+     * Size Bytes
+     */
+    size_bytes?: number | null;
+    /**
+     * Install Vars
+     */
+    install_vars?: Array<InstallVar> | null;
+    versioning?: Versioning | null;
+    /**
+     * Update Interval Days
+     */
+    update_interval_days?: number | null;
+};
+
+/**
+ * DatabaseVersionCreate
+ * Add a version, snapshotting the database's template by default.
+ *
+ * A rolling database takes a timestamp label when ``version`` is blank. A
+ * pinned database requires the upstream label; ``install_command`` overrides
+ * the template for this version (the new tarball URL, for instance).
+ */
+export type DatabaseVersionCreate = {
+    /**
+     * Version
+     */
+    version?: string | null;
+    /**
+     * Install Command
+     */
+    install_command?: string | null;
+    /**
+     * Size Bytes
+     */
+    size_bytes?: number | null;
+    /**
+     * Install Vars
+     */
+    install_vars?: Array<InstallVar> | null;
+    /**
+     * Install
+     */
+    install?: boolean;
+    /**
+     * Vars
+     */
+    vars?: {
+        [key: string]: string;
+    };
+};
+
+/**
+ * DatabaseVersionPublic
+ */
+export type DatabaseVersionPublic = {
+    /**
+     * Version
+     */
+    version: string;
+    /**
+     * Install Command
+     */
+    install_command: string;
+    /**
+     * Size Bytes
+     */
+    size_bytes?: number | null;
+    /**
+     * Install Vars
+     */
+    install_vars?: Array<InstallVar> | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Database Id
+     */
+    database_id: string;
+    /**
+     * Definition Hash
+     */
+    definition_hash: string;
+    status: DatabaseStatus;
+    /**
+     * Installation Log
+     */
+    installation_log?: string | null;
+    /**
+     * Installed At
+     */
+    installed_at?: string | null;
+    /**
+     * Installed Size Bytes
+     */
+    installed_size_bytes?: number | null;
+    /**
+     * Content Sha256
+     */
+    content_sha256?: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
 };
 
 /**
@@ -364,6 +625,45 @@ export type HttpValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * InstallVar
+ * A value the install command receives in its environment.
+ *
+ * A secret default is stored with the version for the installer to use, but
+ * API responses replace it with ``default_set`` and never return the value.
+ * ``clear_default`` is input-only: it removes a stored secret default.
+ */
+export type InstallVar = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Secret
+     */
+    secret?: boolean;
+    /**
+     * Required
+     */
+    required?: boolean;
+    /**
+     * Default
+     */
+    default?: string | null;
+    /**
+     * Default Set
+     */
+    default_set?: boolean;
+    /**
+     * Clear Default
+     */
+    clear_default?: boolean;
 };
 
 /**
@@ -664,6 +964,33 @@ export type RolesPublic = {
 };
 
 /**
+ * RunDataSelection
+ * The exact database version a run mounted.
+ */
+export type RunDataSelection = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Version Id
+     */
+    version_id: string;
+    /**
+     * Version
+     */
+    version: string;
+    /**
+     * Path
+     */
+    path: string;
+    /**
+     * Content Sha256
+     */
+    content_sha256?: string | null;
+};
+
+/**
  * RunPublic
  */
 export type RunPublic = {
@@ -727,6 +1054,10 @@ export type RunPublic = {
      * Command
      */
     command?: string | null;
+    /**
+     * Data
+     */
+    data?: Array<RunDataSelection> | null;
     /**
      * Metrics
      */
@@ -1123,6 +1454,119 @@ export type ToolCreate = {
      * Enabled
      */
     enabled?: boolean;
+    /**
+     * Data
+     */
+    data?: Array<ToolDatabaseRef> | null;
+};
+
+/**
+ * ToolDatabaseAttach
+ */
+export type ToolDatabaseAttach = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Database Id
+     */
+    database_id: string;
+    /**
+     * Required
+     */
+    required?: boolean;
+    /**
+     * Default Version Id
+     */
+    default_version_id?: string | null;
+};
+
+/**
+ * ToolDatabasePublic
+ */
+export type ToolDatabasePublic = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Database Id
+     */
+    database_id: string;
+    /**
+     * Database Name
+     */
+    database_name: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Required
+     */
+    required: boolean;
+    /**
+     * Default Version Id
+     */
+    default_version_id?: string | null;
+    /**
+     * Resolved Version Id
+     */
+    resolved_version_id?: string | null;
+    /**
+     * Versions
+     */
+    versions: Array<DatabaseVersionPublic>;
+    database?: DatabaseCreate | null;
+    /**
+     * Default Version
+     */
+    default_version?: string | null;
+};
+
+/**
+ * ToolDatabaseRef
+ * One database a tool attaches, by id or by full definition.
+ *
+ * ``database_id`` pins an existing database. ``database`` is the portable
+ * form: a tool config carries the definition needed to recreate the database
+ * on another portal. An existing database with the same name is reused.
+ * ``default_version`` names the version a run should use; when the definition
+ * is carried and that version does not exist, it is created uninstalled.
+ */
+export type ToolDatabaseRef = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Required
+     */
+    required?: boolean;
+    /**
+     * Default Version
+     */
+    default_version?: string | null;
+    /**
+     * Database Id
+     */
+    database_id?: string | null;
+    database?: DatabaseCreate | null;
+};
+
+/**
+ * ToolDatabaseUpdate
+ */
+export type ToolDatabaseUpdate = {
+    /**
+     * Required
+     */
+    required?: boolean | null;
+    /**
+     * Default Version Id
+     */
+    default_version_id?: string | null;
 };
 
 /**
@@ -1356,6 +1800,10 @@ export type ToolPublic = {
      * Id
      */
     id: string;
+    /**
+     * Data
+     */
+    data?: Array<ToolDatabasePublic>;
 };
 
 /**
@@ -1518,6 +1966,10 @@ export type ToolUpdate = {
      * Is Default
      */
     is_default?: boolean | null;
+    /**
+     * Data
+     */
+    data?: Array<ToolDatabaseRef> | null;
 };
 
 /**
@@ -1883,6 +2335,17 @@ export type ValidationError = {
         [key: string]: unknown;
     };
 };
+
+/**
+ * Versioning
+ * How a database gets new versions.
+ *
+ * ``rolling`` databases have no upstream version (a GISAID extract, an MLST
+ * snapshot): every build is a dated snapshot. ``pinned`` databases name a
+ * version upstream (a dated Kraken tarball): adding a version means supplying
+ * that label and, usually, a new install command.
+ */
+export type Versioning = 'rolling' | 'pinned';
 
 export type LoginLoginAccessTokenData = {
     body: BodyLoginLoginAccessToken;
@@ -2465,6 +2928,165 @@ export type ToolsReadToolVersionsResponses = {
 
 export type ToolsReadToolVersionsResponse = ToolsReadToolVersionsResponses[keyof ToolsReadToolVersionsResponses];
 
+export type ToolsReadToolDatabasesData = {
+    body?: never;
+    path: {
+        /**
+         * Tool Id
+         */
+        tool_id: string;
+    };
+    query?: never;
+    url: '/api/v1/tools/{tool_id}/databases';
+};
+
+export type ToolsReadToolDatabasesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ToolsReadToolDatabasesError = ToolsReadToolDatabasesErrors[keyof ToolsReadToolDatabasesErrors];
+
+export type ToolsReadToolDatabasesResponses = {
+    /**
+     * Response Tools-Read Tool Databases
+     * Successful Response
+     */
+    200: Array<ToolDatabasePublic>;
+};
+
+export type ToolsReadToolDatabasesResponse = ToolsReadToolDatabasesResponses[keyof ToolsReadToolDatabasesResponses];
+
+export type ToolsAttachToolDatabaseData = {
+    body: ToolDatabaseAttach;
+    path: {
+        /**
+         * Tool Id
+         */
+        tool_id: string;
+    };
+    query?: never;
+    url: '/api/v1/tools/{tool_id}/databases';
+};
+
+export type ToolsAttachToolDatabaseErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ToolsAttachToolDatabaseError = ToolsAttachToolDatabaseErrors[keyof ToolsAttachToolDatabaseErrors];
+
+export type ToolsAttachToolDatabaseResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type ToolsAttachToolDatabaseResponse = ToolsAttachToolDatabaseResponses[keyof ToolsAttachToolDatabaseResponses];
+
+export type ToolsDetachToolDatabaseData = {
+    body?: never;
+    path: {
+        /**
+         * Tool Id
+         */
+        tool_id: string;
+        /**
+         * Name
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/api/v1/tools/{tool_id}/databases/{name}';
+};
+
+export type ToolsDetachToolDatabaseErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ToolsDetachToolDatabaseError = ToolsDetachToolDatabaseErrors[keyof ToolsDetachToolDatabaseErrors];
+
+export type ToolsDetachToolDatabaseResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type ToolsDetachToolDatabaseResponse = ToolsDetachToolDatabaseResponses[keyof ToolsDetachToolDatabaseResponses];
+
+export type ToolsUpdateToolDatabaseData = {
+    body: ToolDatabaseUpdate;
+    path: {
+        /**
+         * Tool Id
+         */
+        tool_id: string;
+        /**
+         * Name
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/api/v1/tools/{tool_id}/databases/{name}';
+};
+
+export type ToolsUpdateToolDatabaseErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ToolsUpdateToolDatabaseError = ToolsUpdateToolDatabaseErrors[keyof ToolsUpdateToolDatabaseErrors];
+
+export type ToolsUpdateToolDatabaseResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type ToolsUpdateToolDatabaseResponse = ToolsUpdateToolDatabaseResponses[keyof ToolsUpdateToolDatabaseResponses];
+
+export type ToolsInstallToolDatabasesData = {
+    body?: never;
+    path: {
+        /**
+         * Tool Id
+         */
+        tool_id: string;
+    };
+    query?: never;
+    url: '/api/v1/tools/{tool_id}/databases/install';
+};
+
+export type ToolsInstallToolDatabasesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ToolsInstallToolDatabasesError = ToolsInstallToolDatabasesErrors[keyof ToolsInstallToolDatabasesErrors];
+
+export type ToolsInstallToolDatabasesResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type ToolsInstallToolDatabasesResponse = ToolsInstallToolDatabasesResponses[keyof ToolsInstallToolDatabasesResponses];
+
 export type ToolsDownloadRunnerPackData = {
     body?: never;
     path: {
@@ -2899,6 +3521,273 @@ export type ToolsUninstallToolResponses = {
 };
 
 export type ToolsUninstallToolResponse = ToolsUninstallToolResponses[keyof ToolsUninstallToolResponses];
+
+export type DatabasesReadDatabasesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/databases/';
+};
+
+export type DatabasesReadDatabasesResponses = {
+    /**
+     * Response Databases-Read Databases
+     * Successful Response
+     */
+    200: Array<DatabasePublic>;
+};
+
+export type DatabasesReadDatabasesResponse = DatabasesReadDatabasesResponses[keyof DatabasesReadDatabasesResponses];
+
+export type DatabasesCreateDatabaseData = {
+    body: DatabaseCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/databases/';
+};
+
+export type DatabasesCreateDatabaseErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DatabasesCreateDatabaseError = DatabasesCreateDatabaseErrors[keyof DatabasesCreateDatabaseErrors];
+
+export type DatabasesCreateDatabaseResponses = {
+    /**
+     * Successful Response
+     */
+    200: DatabasePublic;
+};
+
+export type DatabasesCreateDatabaseResponse = DatabasesCreateDatabaseResponses[keyof DatabasesCreateDatabaseResponses];
+
+export type DatabasesDeleteDatabaseData = {
+    body?: never;
+    path: {
+        /**
+         * Database Id
+         */
+        database_id: string;
+    };
+    query?: never;
+    url: '/api/v1/databases/{database_id}';
+};
+
+export type DatabasesDeleteDatabaseErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DatabasesDeleteDatabaseError = DatabasesDeleteDatabaseErrors[keyof DatabasesDeleteDatabaseErrors];
+
+export type DatabasesDeleteDatabaseResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type DatabasesDeleteDatabaseResponse = DatabasesDeleteDatabaseResponses[keyof DatabasesDeleteDatabaseResponses];
+
+export type DatabasesReadDatabaseData = {
+    body?: never;
+    path: {
+        /**
+         * Database Id
+         */
+        database_id: string;
+    };
+    query?: never;
+    url: '/api/v1/databases/{database_id}';
+};
+
+export type DatabasesReadDatabaseErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DatabasesReadDatabaseError = DatabasesReadDatabaseErrors[keyof DatabasesReadDatabaseErrors];
+
+export type DatabasesReadDatabaseResponses = {
+    /**
+     * Successful Response
+     */
+    200: DatabasePublic;
+};
+
+export type DatabasesReadDatabaseResponse = DatabasesReadDatabaseResponses[keyof DatabasesReadDatabaseResponses];
+
+export type DatabasesUpdateDatabaseData = {
+    body: DatabaseUpdate;
+    path: {
+        /**
+         * Database Id
+         */
+        database_id: string;
+    };
+    query?: never;
+    url: '/api/v1/databases/{database_id}';
+};
+
+export type DatabasesUpdateDatabaseErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DatabasesUpdateDatabaseError = DatabasesUpdateDatabaseErrors[keyof DatabasesUpdateDatabaseErrors];
+
+export type DatabasesUpdateDatabaseResponses = {
+    /**
+     * Successful Response
+     */
+    200: DatabasePublic;
+};
+
+export type DatabasesUpdateDatabaseResponse = DatabasesUpdateDatabaseResponses[keyof DatabasesUpdateDatabaseResponses];
+
+export type DatabasesCreateDatabaseVersionData = {
+    body: DatabaseVersionCreate;
+    path: {
+        /**
+         * Database Id
+         */
+        database_id: string;
+    };
+    query?: never;
+    url: '/api/v1/databases/{database_id}/versions';
+};
+
+export type DatabasesCreateDatabaseVersionErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DatabasesCreateDatabaseVersionError = DatabasesCreateDatabaseVersionErrors[keyof DatabasesCreateDatabaseVersionErrors];
+
+export type DatabasesCreateDatabaseVersionResponses = {
+    /**
+     * Successful Response
+     */
+    200: DatabaseVersionPublic;
+};
+
+export type DatabasesCreateDatabaseVersionResponse = DatabasesCreateDatabaseVersionResponses[keyof DatabasesCreateDatabaseVersionResponses];
+
+export type DatabasesInstallDatabaseVersionData = {
+    /**
+     * Payload
+     */
+    body?: DataInstallRequest | null;
+    path: {
+        /**
+         * Database Id
+         */
+        database_id: string;
+        /**
+         * Version Id
+         */
+        version_id: string;
+    };
+    query?: never;
+    url: '/api/v1/databases/{database_id}/versions/{version_id}/install';
+};
+
+export type DatabasesInstallDatabaseVersionErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DatabasesInstallDatabaseVersionError = DatabasesInstallDatabaseVersionErrors[keyof DatabasesInstallDatabaseVersionErrors];
+
+export type DatabasesInstallDatabaseVersionResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type DatabasesInstallDatabaseVersionResponse = DatabasesInstallDatabaseVersionResponses[keyof DatabasesInstallDatabaseVersionResponses];
+
+export type DatabasesUninstallDatabaseVersionData = {
+    body?: never;
+    path: {
+        /**
+         * Database Id
+         */
+        database_id: string;
+        /**
+         * Version Id
+         */
+        version_id: string;
+    };
+    query?: never;
+    url: '/api/v1/databases/{database_id}/versions/{version_id}/uninstall';
+};
+
+export type DatabasesUninstallDatabaseVersionErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DatabasesUninstallDatabaseVersionError = DatabasesUninstallDatabaseVersionErrors[keyof DatabasesUninstallDatabaseVersionErrors];
+
+export type DatabasesUninstallDatabaseVersionResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type DatabasesUninstallDatabaseVersionResponse = DatabasesUninstallDatabaseVersionResponses[keyof DatabasesUninstallDatabaseVersionResponses];
+
+export type DatabasesDeleteDatabaseVersionData = {
+    body?: never;
+    path: {
+        /**
+         * Database Id
+         */
+        database_id: string;
+        /**
+         * Version Id
+         */
+        version_id: string;
+    };
+    query?: never;
+    url: '/api/v1/databases/{database_id}/versions/{version_id}';
+};
+
+export type DatabasesDeleteDatabaseVersionErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DatabasesDeleteDatabaseVersionError = DatabasesDeleteDatabaseVersionErrors[keyof DatabasesDeleteDatabaseVersionErrors];
+
+export type DatabasesDeleteDatabaseVersionResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type DatabasesDeleteDatabaseVersionResponse = DatabasesDeleteDatabaseVersionResponses[keyof DatabasesDeleteDatabaseVersionResponses];
 
 export type FilesDeleteFilesData = {
     body?: never;

@@ -443,6 +443,276 @@ class TimelineStep(SQLModel):
     pattern: str
 
 
+class DatabaseStatus(StrEnum):
+    uninstalled = "uninstalled"
+    install_queued = "install_queued"
+    installing = "installing"
+    installed = "installed"
+    failed = "failed"
+
+
+class Versioning(StrEnum):
+    """How a database gets new versions.
+
+    ``rolling`` databases have no upstream version (a GISAID extract, an MLST
+    snapshot): every build is a dated snapshot. ``pinned`` databases name a
+    version upstream (a dated Kraken tarball): adding a version means supplying
+    that label and, usually, a new install command.
+    """
+
+    rolling = "rolling"
+    pinned = "pinned"
+
+
+class InstallVar(SQLModel):
+    """A value the install command receives in its environment.
+
+    A secret default is stored with the version for the installer to use, but
+    API responses replace it with ``default_set`` and never return the value.
+    ``clear_default`` is input-only: it removes a stored secret default.
+    """
+
+    name: str
+    description: str | None = None
+    secret: bool = False
+    required: bool = True
+    default: str | None = None
+    default_set: bool = False
+    clear_default: bool = False
+
+
+class DatabaseBase(SQLModel):
+    """How a logical reference database is built.
+
+    The definition is a template: each version snapshots the install command
+    and variables when it is created, so editing the template only affects
+    future versions.
+    """
+
+    name: str
+    description: str | None = None
+    install_command: str
+    size_bytes: int | None = None
+    install_vars: list[InstallVar] | None = None
+    versioning: Versioning = Versioning.rolling
+    # How long an installed snapshot stays current. Only an indicator: the
+    # portal shows the database as stale, it does not reinstall it by itself.
+    update_interval_days: int | None = None
+
+
+class Database(DatabaseBase, table=True):
+    """A named reference database; its versions hold the installed bytes."""
+
+    __tablename__ = "database"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    size_bytes: int | None = Field(default=None, sa_column=Column(BigInteger))
+    install_vars: list[InstallVar] | None = Field(
+        default_factory=list, sa_column=Column(JSON)
+    )
+    versioning: Versioning = Field(
+        default=Versioning.rolling,
+        sa_column=Column(
+            Enum(Versioning, name="databaseversioning"), nullable=False
+        ),
+    )
+    created_at: datetime = Field(default_factory=_utcnow_naive, nullable=False)
+
+    __table_args__ = (UniqueConstraint("name", name="uq_database_name"),)
+
+
+class DatabaseCreate(DatabaseBase):
+    pass
+
+
+class DatabaseUpdate(SQLModel):
+    """Editable parts of a database's build template."""
+
+    description: str | None = None
+    install_command: str | None = None
+    size_bytes: int | None = None
+    install_vars: list[InstallVar] | None = None
+    versioning: Versioning | None = None
+    update_interval_days: int | None = None
+
+
+class DatabaseVersionBase(SQLModel):
+    version: str
+    install_command: str
+    size_bytes: int | None = None
+    install_vars: list[InstallVar] | None = None
+
+
+class DatabaseVersion(DatabaseVersionBase, table=True):
+    """One immutable snapshot of a database and its install state."""
+
+    __tablename__ = "database_version"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    database_id: uuid.UUID = Field(
+        foreign_key="database.id", index=True, ondelete="CASCADE"
+    )
+    size_bytes: int | None = Field(default=None, sa_column=Column(BigInteger))
+    install_vars: list[InstallVar] | None = Field(
+        default_factory=list, sa_column=Column(JSON)
+    )
+    definition_hash: str = Field(default="", nullable=False)
+    status: DatabaseStatus = Field(
+        default=DatabaseStatus.uninstalled,
+        sa_column=Column(Enum(DatabaseStatus), nullable=False),
+    )
+    installation_log: str | None = None
+    path: str | None = None
+    installed_at: datetime | None = None
+    installed_size_bytes: int | None = Field(default=None, sa_column=Column(BigInteger))
+    content_sha256: str | None = None
+    created_at: datetime = Field(default_factory=_utcnow_naive, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "database_id", "version", name="uq_database_version_database_version"
+        ),
+    )
+
+
+class DatabaseVersionCreate(SQLModel):
+    """Add a version, snapshotting the database's template by default.
+
+    A rolling database takes a timestamp label when ``version`` is blank. A
+    pinned database requires the upstream label; ``install_command`` overrides
+    the template for this version (the new tarball URL, for instance).
+    """
+
+    version: str | None = None
+    install_command: str | None = None
+    size_bytes: int | None = None
+    install_vars: list[InstallVar] | None = None
+    install: bool = True
+    vars: dict[str, str] = Field(default_factory=dict)
+
+
+class DatabaseVersionPublic(DatabaseVersionBase):
+    id: uuid.UUID
+    database_id: uuid.UUID
+    definition_hash: str
+    status: DatabaseStatus
+    installation_log: str | None = None
+    installed_at: datetime | None = None
+    installed_size_bytes: int | None = None
+    content_sha256: str | None = None
+    created_at: datetime
+
+
+class DatabaseTool(SQLModel):
+    """One tool version that mounts a database, for the admin overview."""
+
+    tool_id: uuid.UUID
+    tool_name: str
+    tool_version: str
+    mount_name: str
+    required: bool
+    default_version_id: uuid.UUID | None = None
+
+
+class DatabasePublic(DatabaseBase):
+    id: uuid.UUID
+    created_at: datetime
+    versioning: Versioning
+    versions: list[DatabaseVersionPublic]
+    tools: list[DatabaseTool]
+    # True when the newest installed version is older than update_interval_days.
+    is_stale: bool
+
+
+class DataInstallRequest(SQLModel):
+    """Values the admin supplies for one install.
+
+    They are written to a short-lived, owner-only file on the shared artifact
+    volume and passed to the worker as a path, so the broker never carries the
+    values themselves.
+    """
+
+    vars: dict[str, str] = Field(default_factory=dict)
+
+
+class ToolDatabase(SQLModel, table=True):
+    """A database mounted by a tool under a logical name.
+
+    The attachment is to the database, not to one version: a new installed
+    version is available to the tool immediately. ``default_version_id`` pins
+    the version a run uses; when it is null the newest installed version wins.
+    """
+
+    __tablename__ = "tool_database"
+
+    tool_id: uuid.UUID = Field(
+        foreign_key="tool.id", primary_key=True, ondelete="CASCADE"
+    )
+    name: str = Field(primary_key=True)
+    database_id: uuid.UUID = Field(foreign_key="database.id", index=True)
+    required: bool = True
+    default_version_id: uuid.UUID | None = Field(
+        default=None, foreign_key="database_version.id", ondelete="SET NULL"
+    )
+
+
+class ToolDatabaseAttach(SQLModel):
+    name: str
+    database_id: uuid.UUID
+    required: bool = True
+    default_version_id: uuid.UUID | None = None
+
+
+class ToolDatabaseUpdate(SQLModel):
+    required: bool | None = None
+    default_version_id: uuid.UUID | None = None
+
+
+class ToolDatabasePublic(SQLModel):
+    name: str
+    database_id: uuid.UUID
+    database_name: str
+    description: str | None = None
+    required: bool
+    default_version_id: uuid.UUID | None = None
+    # The version a run would use now: the pinned default, else the newest
+    # installed version. Null when nothing is installed.
+    resolved_version_id: uuid.UUID | None = None
+    versions: list[DatabaseVersionPublic]
+    # The database's build template, for a maintainer who transfers the tool
+    # to another portal. Hidden from anonymous and ordinary callers.
+    database: DatabaseCreate | None = None
+    # The label of the pinned default, so the config can recreate it.
+    default_version: str | None = None
+
+
+class ToolDatabaseRef(SQLModel):
+    """One database a tool attaches, by id or by full definition.
+
+    ``database_id`` pins an existing database. ``database`` is the portable
+    form: a tool config carries the definition needed to recreate the database
+    on another portal. An existing database with the same name is reused.
+    ``default_version`` names the version a run should use; when the definition
+    is carried and that version does not exist, it is created uninstalled.
+    """
+
+    name: str
+    required: bool = True
+    default_version: str | None = None
+    database_id: uuid.UUID | None = None
+    database: DatabaseCreate | None = None
+
+
+class RunDataSelection(SQLModel):
+    """The exact database version a run mounted."""
+
+    name: str
+    version_id: uuid.UUID
+    version: str
+    path: str
+    content_sha256: str | None = None
+
+
 # Shared properties
 class ToolBase(SQLModel):
     name: str
@@ -501,6 +771,9 @@ class ToolCreate(ToolBase):
     is_default: bool = False
     # Without these the table defaults win and a new tool comes out disabled.
     enabled: bool = False
+    # Databases to attach. A ref may carry the database definition, which is
+    # created unless that name already exists.
+    data: list[ToolDatabaseRef] | None = None
 
 
 # Properties to receive on Tool update
@@ -516,6 +789,9 @@ class ToolUpdate(ToolBase):
     version: str | None = None
     version_sort: int | None = None
     is_default: bool | None = None
+    # When given, replaces the tool's whole attachment set; omitted leaves it
+    # untouched, so a form save cannot drop databases attached elsewhere.
+    data: list[ToolDatabaseRef] | None = None
 
 
 # Database model, database table inferred from class name
@@ -563,9 +839,7 @@ class Tool(ToolBase, table=True):
     )
     created_at: datetime = Field(default_factory=_utcnow_naive, nullable=False)
 
-    __table_args__ = (
-        UniqueConstraint("name", "version", name="uq_tool_name_version"),
-    )
+    __table_args__ = (UniqueConstraint("name", "version", name="uq_tool_name_version"),)
 
 
 # Properties to return via API, id is always required
@@ -583,6 +857,8 @@ class ToolPublic(ToolBase):
     version_sort: int | None = None
     is_default: bool = False
     id: uuid.UUID
+    # The databases this version attaches, with their install state.
+    data: list[ToolDatabasePublic] = Field(default_factory=list)
 
 
 class ToolMinimalPublic(SQLModel):
@@ -645,6 +921,11 @@ class Run(RunBase, table=True):
     status: RunStatus = Field(sa_column=Column(Enum(RunStatus)))
     tags: list[str] | None = Field(default_factory=list, sa_column=Column(JSON))
     params: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    # The database artifacts this run mounted, so its command and provenance
+    # name the exact versions it used.
+    data: list[RunDataSelection] | None = Field(
+        default_factory=list, sa_column=Column(JSON)
+    )
     # The files each file parameter was given, keyed by parameter name, so the
     # run can be repeated later (`{"input_file": ["<file id>"]}`).
     param_files: dict | None = Field(default_factory=dict, sa_column=Column(JSON))
@@ -812,6 +1093,7 @@ class FilesStatistics(SQLModel):
 class RunPublic(RunPublicMinimal):
     stdout: str | None = None
     command: str | None = None
+    data: list[RunDataSelection] | None = None
     # The profiler series, kept out of the list payload.
     metrics: list[dict] | None = None
     conda_env_pinned: str | None = None

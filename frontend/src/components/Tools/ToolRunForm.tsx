@@ -88,6 +88,11 @@ export interface ToolRunFormProps {
   }) => ReactNode;
   /** Portal-only fields, e.g. run name and tags, shown inside Run Settings. */
   extras?: ReactNode;
+  /**
+   * Portal-only fields that belong with the parameters, e.g. the database
+   * selections: from the user's side they are inputs like any other.
+   */
+  dataFields?: ReactNode;
   /** Portal-only buttons shown next to submit, e.g. email on completion. */
   submitExtras?: ReactNode;
   /** Widen the run button across the row, e.g. a full-width footer. */
@@ -181,6 +186,7 @@ const ToolRunForm = ({
   className,
   renderShell,
   extras,
+  dataFields,
   submitExtras,
   fillSubmit = false,
   localCpus = false,
@@ -510,6 +516,7 @@ const ToolRunForm = ({
           </div>
         );
       })}
+      {dataFields}
     </>
   );
 

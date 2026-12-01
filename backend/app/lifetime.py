@@ -7,14 +7,21 @@ from sqlmodel import Session, select
 
 from app.core.db import engine
 from app.core.rbac import sync_rbac
-from app.models import Run, RunStatus, Tool, ToolStatus
+from app.models import (
+    DatabaseStatus,
+    DatabaseVersion,
+    Run,
+    RunStatus,
+    Tool,
+    ToolStatus,
+)
 from app.run_records import record_run
 from app.scheduling import (
     STALE_CLAIM_SWEEP_INTERVAL_SECONDS,
     recover_pending_claims,
     sweep_stale_claims,
 )
-from app.tasks import install_tool, update_tool
+from app.tasks import install_database_version, install_tool, update_tool
 from app.tkq import broker
 from app.wsmanager import manager
 
@@ -65,6 +72,33 @@ async def recover_interrupted_tasks(session: Session) -> None:
         )
         session.add(tool)
 
+    installing_data = session.exec(
+        select(DatabaseVersion).where(
+            DatabaseVersion.status == DatabaseStatus.installing
+        )
+    ).all()
+    for version in installing_data:
+        print(f"DatabaseVersion(id={version.id}) was installing. Marking failed...")
+        version.status = DatabaseStatus.failed
+        version.installation_log = (
+            "Database installation was interrupted by server restart. Please retry."
+        )
+        session.add(version)
+
+    queued_data = session.exec(
+        select(DatabaseVersion).where(
+            DatabaseVersion.status == DatabaseStatus.install_queued
+        )
+    ).all()
+    for version in queued_data:
+        print(f"DatabaseVersion(id={version.id}) install is queued. Restarting...")
+        taskiq_task = await install_database_version.kiq(version.id)
+        version.installation_log = (
+            f"Database install task {taskiq_task.task_id} restarted after server "
+            "startup."
+        )
+        session.add(version)
+
     queued_tools = session.exec(
         select(Tool).where(Tool.status == ToolStatus.install_queued)
     ).all()
@@ -72,9 +106,7 @@ async def recover_interrupted_tasks(session: Session) -> None:
         print(f"Tool(id={tool.id}) install is queued. Restarting...")
         tool.installation_log = ""
         taskiq_task = await install_tool.kiq(tool.id)
-        tool.installation_log = (
-            f"Tool installation task {taskiq_task.task_id} restarted after server startup."
-        )
+        tool.installation_log = f"Tool installation task {taskiq_task.task_id} restarted after server startup."
         session.add(tool)
 
     # An update that never started is safe to hand to the worker again.
@@ -120,6 +152,7 @@ async def shutdown_taskiq() -> None:
     if not broker.is_worker_process:
         await broker.shutdown()
 
+
 async def startup_broadcast() -> None:
     """
     Startup task to connect the broadcaster.
@@ -127,12 +160,14 @@ async def startup_broadcast() -> None:
     await manager.startup()
     print("Broadcaster connected.")
 
+
 async def shutdown_broadcast() -> None:
     """
     Shutdown task to disconnect the broadcaster.
     """
     await manager.shutdown()
     print("Broadcaster disconnected.")
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
