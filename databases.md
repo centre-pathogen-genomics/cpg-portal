@@ -124,9 +124,10 @@ read-only.
 
 Administrators manage the lifecycle as follows:
 
-- **Uninstall a version** removes its bytes and resets its install state.
-  Attachments stay, and runs that need it are refused until it is installed
-  again.
+- **Uninstall a version** removes its bytes. A pinned version keeps its
+  definition and can be installed again; a rolling version is a dated snapshot,
+  so it is deleted outright and the next update creates a new one. Attachments
+  stay, and runs that need a version are refused until one is installed.
 - **Delete a version** is allowed only when it is not installed, not being
   installed and not pinned as a tool's default.
 - **Delete a database** is allowed only when no tool attaches it and none of
