@@ -232,7 +232,7 @@ const RunToolForm = ({
   const renderFilePicker = ({
     param,
     values,
-    onChange,
+    updateValues,
     disabled,
   }: LocalFilePickerProps) => (
     <FileParam
@@ -242,7 +242,7 @@ const RunToolForm = ({
       data={fileQueriesByParam.get(param.name)?.data ?? []}
       isLoading={fileQueriesByParam.get(param.name)?.isLoading ?? false}
       values={values}
-      updateValues={(update) => onChange(update(values))}
+      updateValues={updateValues}
     />
   )
 

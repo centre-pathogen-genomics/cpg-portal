@@ -174,13 +174,13 @@ export function LocalFilePicker({
   values,
   fileTypes,
   disabled,
-  onChange,
+  updateValues,
 }: {
   param: Param
   values: string[]
   fileTypes: FileTypesMap
   disabled: boolean
-  onChange: (values: string[]) => void
+  updateValues: (update: (values: string[]) => string[]) => void
 }) {
   const [dragOver, setDragOver] = useState(false)
   // Files the user tried to add whose extension does not match the param, so
@@ -218,11 +218,13 @@ export function LocalFilePicker({
       return
     }
     if (multiple) {
-      const next = [...values]
-      for (const acceptedPath of accepted) {
-        if (!next.includes(acceptedPath)) next.push(acceptedPath)
-      }
-      onChange(next)
+      updateValues((current) => {
+        const next = [...current]
+        for (const acceptedPath of accepted) {
+          if (!next.includes(acceptedPath)) next.push(acceptedPath)
+        }
+        return next
+      })
       if (unsupported.length > 0) {
         rememberRejected(unsupported)
         toast.error("Some files are not supported")
@@ -231,7 +233,7 @@ export function LocalFilePicker({
     }
     rememberRejected(unsupported)
     if (candidates.length > 1) toast.info("Only one file is allowed here")
-    onChange([accepted[0]])
+    updateValues(() => [accepted[0]])
   }
 
   async function choose() {
@@ -307,9 +309,10 @@ export function LocalFilePicker({
                   disabled={disabled}
                   aria-label={`Remove ${fileName(path)}`}
                   onClick={() => {
-                    const next = values.filter((item) => item !== path)
-                    if (next.length === 0) setRejected([])
-                    onChange(next)
+                    updateValues((current) =>
+                      current.filter((item) => item !== path),
+                    )
+                    if (values.length === 1) setRejected([])
                   }}
                 >
                   <XIcon className="size-3.5" />

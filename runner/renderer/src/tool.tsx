@@ -535,13 +535,13 @@ export function ToolPage({ toolId }: { toolId: string }) {
         initialValuesReady={rerunChecked}
         initialThreads={rerunRun?.cpus ?? null}
         className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_var(--aside-w)]"
-        renderFilePicker={({ param, values, onChange, disabled }) => (
+        renderFilePicker={({ param, values, updateValues, disabled }) => (
           <LocalFilePicker
             param={param}
             values={values}
             fileTypes={fileTypes}
             disabled={disabled}
-            onChange={onChange}
+            updateValues={updateValues}
           />
         )}
         extras={

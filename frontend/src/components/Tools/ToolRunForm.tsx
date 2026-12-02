@@ -39,7 +39,13 @@ import { cn } from "@/lib/utils";
 export interface LocalFilePickerProps {
   param: Param;
   values: string[];
-  onChange: (values: string[]) => void;
+  /**
+   * Applies an update to the parameter's value as it stands when the update
+   * runs, not as it stood at render time. Upload completions arrive after the
+   * render that started them, often several from one batch, so each has to
+   * build on the previous one.
+   */
+  updateValues: (update: (values: string[]) => string[]) => void;
   disabled: boolean;
 }
 
@@ -505,12 +511,18 @@ const ToolRunForm = ({
                 param,
                 disabled: isDisabled,
                 values: (watch(param.name) as string[] | undefined) || [],
-                onChange: (next) => {
+                updateValues: (update) => {
                   clearErrors(param.name);
-                  setValue(param.name, next, {
-                    shouldDirty: true,
-                    shouldValidate: true,
-                  });
+                  setValue(
+                    param.name,
+                    update(
+                      (getValues(param.name) as string[] | undefined) ?? [],
+                    ),
+                    {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    },
+                  );
                 },
               })}
           </div>
