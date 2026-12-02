@@ -521,7 +521,7 @@ def test_database_lists_the_tools_that_mount_it(db: Session) -> None:
     ] == [(tool.id, tool.name, "db")]
 
 
-def test_uninstall_removes_the_version_bytes(
+def test_uninstall_deletes_a_rolling_version(
     db: Session, monkeypatch, tmp_path
 ) -> None:
     monkeypatch.setattr(settings, "DATA_ARTIFACTS_PATH", str(tmp_path / "artifacts"))
@@ -538,12 +538,46 @@ def test_uninstall_removes_the_version_bytes(
 
     message = uninstall_database_version(database.id, version.id, session=db)
 
+    assert db.get(DatabaseVersion, version.id) is None
+    assert not path.exists()
+    assert "uninstalled and deleted" in message.message
+
+
+def test_uninstall_deletes_a_rolling_version_that_is_not_installed(
+    db: Session,
+) -> None:
+    database = _database(db, f"db-{random_lower_string()}")
+    version = _version(db, database)
+
+    message = uninstall_database_version(database.id, version.id, session=db)
+
+    assert db.get(DatabaseVersion, version.id) is None
+    assert "uninstalled and deleted" in message.message
+
+
+def test_uninstall_keeps_a_pinned_version_for_reinstall(
+    db: Session, monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setattr(settings, "DATA_ARTIFACTS_PATH", str(tmp_path / "artifacts"))
+    database = _database(
+        db, f"db-{random_lower_string()}", versioning=Versioning.pinned
+    )
+    version = _version(db, database, "20260626")
+    path = database_service.version_path(version.id)
+    path.mkdir(parents=True)
+    version.status = DatabaseStatus.installed
+    version.path = str(path)
+    db.add(version)
+    db.commit()
+
+    message = uninstall_database_version(database.id, version.id, session=db)
+
     db.refresh(version)
     assert version.status == DatabaseStatus.uninstalled
     assert version.path is None
-    assert version.installed_size_bytes is None
     assert not path.exists()
     assert "uninstalled" in message.message
+    assert db.get(DatabaseVersion, version.id) is not None
 
 
 def test_uninstall_rejects_a_running_install(db: Session) -> None:

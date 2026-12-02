@@ -543,7 +543,9 @@ export default function DatabasesSection() {
                                           })
                                         }
                                       >
-                                        Uninstall
+                                        {database.versioning === "rolling"
+                                          ? "Uninstall and delete"
+                                          : "Uninstall"}
                                       </Button>
                                     ) : (
                                       <Button
@@ -1050,9 +1052,21 @@ export default function DatabasesSection() {
         onOpenChange={(open) => {
           if (!open) setUninstallTarget(null)
         }}
-        title={`Uninstall ${uninstallTarget?.database.name ?? "database"} v${uninstallTarget?.version.version ?? ""}?`}
-        description="Deletes the installed bytes from disk. Runs that resolve to this version cannot start until it is installed again."
-        confirmLabel="Uninstall"
+        title={
+          uninstallTarget?.database.versioning === "rolling"
+            ? `Uninstall and delete ${uninstallTarget?.database.name ?? "database"} v${uninstallTarget?.version.version ?? ""}?`
+            : `Uninstall ${uninstallTarget?.database.name ?? "database"} v${uninstallTarget?.version.version ?? ""}?`
+        }
+        description={
+          uninstallTarget?.database.versioning === "rolling"
+            ? "Deletes the installed bytes and this dated version. A rolling database cannot be reinstalled under the same label; the next update creates a new snapshot."
+            : "Deletes the installed bytes from disk. Runs that resolve to this version cannot start until it is installed again."
+        }
+        confirmLabel={
+          uninstallTarget?.database.versioning === "rolling"
+            ? "Uninstall and delete"
+            : "Uninstall"
+        }
         pending={uninstallMutation.isPending}
         onConfirm={() => {
           if (!uninstallTarget) return

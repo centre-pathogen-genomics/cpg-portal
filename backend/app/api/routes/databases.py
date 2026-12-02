@@ -549,17 +549,18 @@ async def install_database_version(
 def uninstall_database_version(
     database_id: uuid.UUID, version_id: uuid.UUID, session: SessionDep
 ) -> Any:
-    """Remove an installed version's bytes; tools keep their attachment.
+    """Remove a version's bytes; a rolling version is deleted entirely.
 
-    Runs are refused until a version is installed again, so this is the forced
-    path an administrator uses to reclaim disk.
+    A pinned version keeps its definition after uninstall, so the exact
+    upstream snapshot can be installed again. A rolling version is a dated
+    snapshot of whatever the command fetched: reinstalling it would fetch
+    different bytes under the old label, so the row is removed. The next
+    update creates a new snapshot.
     """
     database = session.get(Database, database_id)
     if database is None:
         raise HTTPException(status_code=404, detail="Database not found")
     version = _version_or_404(session, database_id, version_id)
-    if version.status == DatabaseStatus.uninstalled:
-        return Message(message="Database version is not installed")
     if version.status in {
         DatabaseStatus.install_queued,
         DatabaseStatus.installing,
@@ -569,6 +570,19 @@ def uninstall_database_version(
         )
 
     database_service.remove_version_artifact(version_id)
+    if database.versioning == Versioning.rolling:
+        session.delete(version)
+        session.commit()
+        return Message(
+            message=(
+                f"Database `{database.name}` v{version.version} "
+                "uninstalled and deleted"
+            )
+        )
+
+    if version.status == DatabaseStatus.uninstalled:
+        return Message(message="Database version is not installed")
+
     version.status = DatabaseStatus.uninstalled
     version.path = None
     version.installed_at = None
