@@ -1,0 +1,20 @@
+# The interpreter the sidecar ships, from python-build-standalone.
+#
+#   https://github.com/astral-sh/python-build-standalone
+#
+# Each line pins one platform's `-install_only_stripped.tar.gz` archive by
+# checksum, so
+# an assembly is reproducible and a swapped download is refused. Update all
+# lines together from the release's SHA256SUMS:
+#
+#   curl -sL https://github.com/astral-sh/python-build-standalone/releases/download/<tag>/SHA256SUMS
+#
+# `build-sidecar.sh` refuses a target that has no line here.
+pbs_release=20261201
+python=3.12.16
+
+# target     triple                      sha256
+mac-arm64    aarch64-apple-darwin        36a3944fac60849b70a557f7b3ae6bbe71ffd8776a903b836e9517067de83f65
+mac-x64      x86_64-apple-darwin         67787e702e1deee0e5b718668371b122ae3df669298890c47a5a1b03874b1607
+win-x64      x86_64-pc-windows-msvc      952f83b16f7e8023bac5e1c48dba9e4c1b9a14d63341eb5433c05869093acb97
+linux-x64    x86_64-unknown-linux-gnu    9c494efad4224aa6f6ed2e0083ff26abd2a743c6698451fd99758974b453a617

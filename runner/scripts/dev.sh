@@ -35,7 +35,7 @@ need() {
 }
 
 need bun
-need python3
+need uv
 command -v docker >/dev/null 2>&1 ||
   printf 'warning: docker is not on PATH; the app will show its setup screen\n' >&2
 
@@ -47,16 +47,12 @@ if [ ! -d "${REPO_DIR}/node_modules/electron/dist" ]; then
   (cd "${REPO_DIR}" && bunx electron --version >/dev/null)
 fi
 
-SIDECAR_BIN="${RUNNER_DIR}/sidecar/dist/cpg-runner/cpg-runner"
-stale=""
-if [ -x "${SIDECAR_BIN}" ]; then
-  stale="$(find "${RUNNER_DIR}/sidecar/cpg_runner" "${RUNNER_DIR}/sidecar"/*.spec \
-    -newer "${SIDECAR_BIN}" -print -quit 2>/dev/null)"
-fi
-if [ ! -x "${SIDECAR_BIN}" ] || [ -n "${stale}" ]; then
-  log "Building the sidecar"
-  (cd "${RUNNER_DIR}/sidecar" && uv run pyinstaller cpg-runner.spec --noconfirm)
-fi
+SIDECAR_BUILD="${RUNNER_DIR}/sidecar/build-sidecar.sh"
+HOST_PLATFORM="$(bash "${SIDECAR_BUILD}" --print-target)"
+SIDECAR_TREE="${RUNNER_DIR}/sidecar/build/cpg-runner-${HOST_PLATFORM}"
+
+log "Assembling the sidecar for ${HOST_PLATFORM}"
+bash "${SIDECAR_BUILD}" --target "${HOST_PLATFORM}"
 
 log "Building the main process"
 (cd "${RUNNER_DIR}" && bun run build:main)
@@ -85,7 +81,7 @@ curl -s -o /dev/null "${UI_URL}/" ||
 log "Starting Electron (data in ${DEV_DIR}/userdata)"
 CPG_RUNNER_UI_URL="${UI_URL}" \
   CPG_RUNNER_DATA_DIR="${DEV_DIR}/userdata" \
-  CPG_RUNNER_SIDECAR="${SIDECAR_BIN}" \
+  CPG_RUNNER_SIDECAR_DIR="${SIDECAR_TREE}" \
   CPG_RUNNER_UI_DIR="${RUNNER_DIR}/renderer/dist" \
   CPG_RUNNER_LOGO="${RUNNER_DIR}/renderer/src/assets/cpg-logo.png" \
   CPG_RUNNER_PORTAL_URL="${PORTAL_URL}" \

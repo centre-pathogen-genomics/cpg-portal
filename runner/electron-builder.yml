@@ -9,7 +9,8 @@ fileAssociations:
 directories: { output: dist, buildResources: build }
 files: ["dist/electron/**/*", "package.json"]
 extraResources:
-  # A folder build: the executable and its libraries, copied together.
+  # The sidecar's CPython tree: interpreter, dependencies and code, started as
+  # `python -I -m cpg_runner`. See sidecar/build-sidecar.sh.
   - { from: sidecar/dist/cpg-runner, to: sidecar/cpg-runner }
   # The portal's mark, shown by the splash window while the runner starts.
   - { from: renderer/src/assets/cpg-logo.png, to: logo.png }

@@ -35,9 +35,9 @@ storage, so a reload still reaches the API after `?api=` leaves the address bar.
 
 State lives in `runner/.dev/userdata`, so a dev session never sees or touches the
 tools installed in the real app (`~/Library/Application Support/cpg-runner`).
-The first run writes a small dev tool pack to `runner/.dev/dev.cpgpack` (an echo
-tool with a text parameter and a file parameter) and opens it. Import a real
-pack by downloading one from a tool page, or point at one:
+A dev session starts on the first-run screen: import a pack by downloading one
+from a tool page and dropping it on the window (or Add tool), or open a pack at
+startup:
 
 ```bash
 CPG_RUNNER_DEV_PACK=/path/to/tool.cpgpack bash runner/scripts/dev.sh
@@ -48,24 +48,32 @@ Useful overrides:
 | Variable | Default | Meaning |
 |---|---|---|
 | `CPG_RUNNER_DEV_UI_PORT` | `5174` | vite port |
-| `CPG_RUNNER_DEV_PACK` | `runner/.dev/dev.cpgpack` | pack to open |
+| `CPG_RUNNER_DEV_PACK` | unset | pack to import and open at startup |
 | `CPG_RUNNER_PORTAL_URL` | `http://127.0.0.1:8000` | where the runtime image comes from |
 
 Electron's binary is downloaded the first time (`bunx electron --version` does
-it), and the sidecar is built with PyInstaller whenever `sidecar/cpg_runner`
-is newer than `sidecar/dist/cpg-runner/cpg-runner`. Both are cached afterwards.
+it). The sidecar is assembled into `sidecar/build/cpg-runner-<platform>/` by
+`sidecar/build-sidecar.sh`: a relocatable CPython from
+[python-build-standalone](https://github.com/astral-sh/python-build-standalone)
+with the sidecar's dependencies installed for that platform, and the sidecar's
+own code copied in. Both are cached and the script is a no-op when nothing
+changed.
 
-The sidecar is a **one-folder** build (`dist/cpg-runner/` with its libraries
-next to the executable). A one-file build unpacks ~20 MB into a temp directory
-on every launch, which costs 10-15 s per start; the folder build starts in
-about half a second, so keep it that way.
+The interpreter is pinned in `sidecar/python.lock` (release, version, and the
+checksum of each platform's archive); the dependencies come from `sidecar/uv.lock`
+via `uv export`. `uv pip install --python-platform` fetches each platform's
+wheels, so **one host assembles the tree for every platform** — building the
+macOS app for both architectures no longer needs two machines. The app starts
+it as `python -I -m cpg_runner`: no install step at runtime, the host's Python
+environment ignored, and the bytecode cache kept in the app's data directory
+(`pycache/`) instead of the signed bundle.
 
 ## Layout
 
 ```
 electron/          main.ts (window, pack import, one sidecar per tool) and preload.ts
 renderer/          the UI: tool list, tool page, run page; `@` points at frontend/src
-sidecar/           FastAPI app (cpg_runner/), PyInstaller spec, tests
+sidecar/           FastAPI app (cpg_runner/), build-sidecar.sh, python.lock, tests
 runtime/           Dockerfile and build.sh for the shared runtime image
 scripts/           dev.sh, build-apps.sh
 ```
@@ -114,6 +122,7 @@ then links as a work folder.
 
 ```bash
 cd runner/sidecar && uv run pytest -q          # sidecar
+bash runner/sidecar/build-sidecar.sh --target linux-x64 --smoke   # one platform's tree
 cd runner && bunx tsc --noEmit -p tsconfig.json
 bash runner/scripts/build-apps.sh mac-arm64    # needs signing secrets; --unsigned for a local check
 bash runner/runtime/build.sh                   # Docker runtime images

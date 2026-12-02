@@ -29,7 +29,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 RUNNER_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 APPS_DIR="${RUNNER_DIR}/artifacts/apps"
 ELECTRON_BUILDER_CONFIG="electron-builder.yml"
-SIDECAR_SPEC="cpg-runner.spec"
+SIDECAR_BUILD="${RUNNER_DIR}/sidecar/build-sidecar.sh"
 
 VALID_PLATFORMS="mac-arm64 mac-x64 win-x64 linux-x64"
 
@@ -133,10 +133,29 @@ need() { command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"
 [ -f "${RUNNER_DIR}/${ELECTRON_BUILDER_CONFIG}" ] || die "Missing ${RUNNER_DIR}/${ELECTRON_BUILDER_CONFIG}"
 mkdir -p "${APPS_DIR}"
 
+# The sidecar is assembled per platform into sidecar/build/cpg-runner-<platform>
+# (a relocatable CPython tree, see sidecar/build-sidecar.sh), then staged where
+# electron-builder picks it up. Any build host can assemble any platform's
+# tree, which is what makes mac-arm64 and mac-x64 shareable.
+sidecar_tree() { printf '%s\n' "${RUNNER_DIR}/sidecar/build/cpg-runner-$1"; }
+
+stage_sidecar() {
+  local platform="$1" tree
+  tree="$(sidecar_tree "${platform}")"
+  [ -d "${tree}/python" ] ||
+    die "Missing sidecar for ${platform} at ${tree}; run without --skip-build"
+  rm -rf "${RUNNER_DIR}/sidecar/dist/cpg-runner"
+  mkdir -p "${RUNNER_DIR}/sidecar/dist"
+  cp -R "${tree}" "${RUNNER_DIR}/sidecar/dist/cpg-runner"
+}
+
 build_inputs() {
   if [ "${skip_build}" -eq 1 ]; then
-    [ -e "${RUNNER_DIR}/sidecar/dist/cpg-runner/cpg-runner" ] ||
-      die "Missing sidecar build at ${RUNNER_DIR}/sidecar/dist/cpg-runner; run without --skip-build"
+    local platform
+    for platform in "${platforms[@]}"; do
+      [ -d "$(sidecar_tree "${platform}")/python" ] ||
+        die "Missing sidecar for ${platform}; run without --skip-build"
+    done
     [ -f "${RUNNER_DIR}/dist/electron/main.js" ] ||
       die "Missing main process build at ${RUNNER_DIR}/dist/electron/main.js; run without --skip-build"
     [ -f "${RUNNER_DIR}/renderer/dist/index.html" ] ||
@@ -145,11 +164,12 @@ build_inputs() {
     return
   fi
 
-  [ -f "${RUNNER_DIR}/sidecar/${SIDECAR_SPEC}" ] ||
-    die "Missing PyInstaller spec: ${RUNNER_DIR}/sidecar/${SIDECAR_SPEC}"
   need uv
-  log "Building the Python sidecar"
-  (cd "${RUNNER_DIR}/sidecar" && uv run pyinstaller "${SIDECAR_SPEC}" --noconfirm)
+  local platform
+  for platform in "${platforms[@]}"; do
+    log "Assembling the sidecar for ${platform}"
+    bash "${SIDECAR_BUILD}" --target "${platform}"
+  done
 
   need bun
   log "Building the renderer and main process"
@@ -240,6 +260,7 @@ package_mac() {
   fi
   for tool in codesign ditto xcrun spctl; do need "${tool}"; done
 
+  stage_sidecar "${platform}"
   log "Packaging ${platform}"
   assert_sidecar_matches "${platform}"
   rotate_previous_app "${platform}"
@@ -276,6 +297,7 @@ package_zip() {
   local platform="$1" produced
   shift
 
+  stage_sidecar "${platform}"
   log "Packaging ${platform}"
   assert_sidecar_matches "${platform}"
   rotate_previous_app "${platform}"

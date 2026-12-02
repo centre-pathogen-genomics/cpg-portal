@@ -219,14 +219,28 @@ const stoppingSidecars = new Set<string>()
 const starting = new Map<string, Promise<number>>()
 const sidecarStderr = new Map<string, string[]>()
 
-function sidecarBinaryPath(): string {
-  if (process.env.CPG_RUNNER_SIDECAR) return process.env.CPG_RUNNER_SIDECAR
-  const name = process.platform === "win32" ? "cpg-runner.exe" : "cpg-runner"
-  // A one-folder build: the executable sits next to its libraries, which
-  // starts in well under a second instead of unpacking on every launch.
+// The sidecar is a relocatable CPython tree assembled by
+// `sidecar/build-sidecar.sh`, not a single executable: `python -I -m cpg_runner`
+// starts it with the host's Python environment ignored. `-I` also keeps a
+// stray PYTHONPATH from changing what the tool runs.
+function sidecarTree(): string {
+  if (process.env.CPG_RUNNER_SIDECAR_DIR) {
+    return path.resolve(process.env.CPG_RUNNER_SIDECAR_DIR)
+  }
   return app.isPackaged
-    ? path.join(process.resourcesPath, "sidecar", "cpg-runner", name)
-    : path.join(app.getAppPath(), "sidecar", "dist", "cpg-runner", name)
+    ? path.join(process.resourcesPath, "sidecar", "cpg-runner")
+    : path.join(
+        app.getAppPath(),
+        "sidecar",
+        "build",
+        `cpg-runner-${platformName()}`,
+      )
+}
+
+function sidecarPython(tree: string): string {
+  return process.platform === "win32"
+    ? path.join(tree, "python", "python.exe")
+    : path.join(tree, "python", "bin", "python3")
 }
 
 function portalBase(): string {
@@ -1249,11 +1263,27 @@ function startSidecar(toolId: string): Promise<number> {
   }
   void ensureToolImage(toolId)
 
+  const tree = sidecarTree()
+  const python = sidecarPython(tree)
+  if (!fs.existsSync(python)) {
+    // A build without its sidecar must say so, not fail with ENOENT later.
+    reject(new Error(`The runner service is missing from this build: ${python}`))
+    return promise
+  }
+
   let child: ChildProcess
   try {
     child = spawn(
-      sidecarBinaryPath(),
+      python,
       [
+        // Isolated mode: no PYTHONPATH, no user site-packages, so only the
+        // tree's own code can run. The bytecode cache lives in the app's data
+        // directory: writing into the signed bundle would break its seal.
+        "-I",
+        "-X",
+        `pycache_prefix=${path.join(app.getPath("userData"), "pycache")}`,
+        "-m",
+        "cpg_runner",
         "--port",
         "0",
         "--data-dir",
