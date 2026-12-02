@@ -34,6 +34,7 @@ type InstallTarget = { view: DatabaseView; mode: "install" | "update" }
 type DatabaseGroup = {
   mount: string
   name: string
+  description: string | null
   versions: DatabaseView[]
 }
 
@@ -94,6 +95,7 @@ export function DatabasesPanel({
       const group = grouped.get(key) ?? {
         mount: view.mount_name,
         name: view.database.name,
+        description: view.database.description,
         versions: [],
       }
       group.versions.push(view)
@@ -226,6 +228,11 @@ export function DatabasesPanel({
                   <span className="text-muted-foreground text-xs">
                     /data/{group.mount}
                   </span>
+                  {group.description && (
+                    <span className="text-muted-foreground hidden truncate text-xs sm:inline">
+                      {group.description}
+                    </span>
+                  )}
                   <span className="text-muted-foreground text-xs">
                     {group.versions.length} version
                     {group.versions.length === 1 ? "" : "s"}
@@ -299,11 +306,6 @@ export function DatabasesPanel({
                               {size && (
                                 <span className="text-muted-foreground text-xs">
                                   {size}
-                                </span>
-                              )}
-                              {view.database.description && (
-                                <span className="text-muted-foreground hidden truncate text-xs sm:inline">
-                                  {view.database.description}
                                 </span>
                               )}
                             </div>
