@@ -641,15 +641,32 @@ class DatabaseStore:
     def uninstall(self, key: str) -> None:
         """Delete the shared bytes when no other tool still lists them.
 
-        The entry stays in this tool's ref (the pack lists it), so its status
-        becomes `uninstalled` and the user can install it again.
+        A pinned version keeps its definition (the pack lists it), so its
+        status becomes `uninstalled` and it can be installed again. A rolling
+        database's dated local version is a snapshot, not a definition: it is
+        removed outright, and the pack's prompt comes back as the fresh
+        "install current data" action.
         """
-        self._entry(key)
+        entry = self._entry(key)
+        rolling_snapshot = (
+            entry.local and entry.database.versioning == "rolling"
+        )
         with exclusive_lock(self.databases_dir / INSTALL_LOCK):
-            if self._key_in_other_refs(key):
-                return
-            _remove(self._artifact_dir(key))
-            self._failure_path(key).unlink(missing_ok=True)
+            if not self._key_in_other_refs(key):
+                _remove(self._artifact_dir(key))
+                self._failure_path(key).unlink(missing_ok=True)
+            if rolling_snapshot:
+                self._write_ref(
+                    [
+                        item
+                        for item in self._read_ref()
+                        if self.key_of(item) != key
+                    ]
+                )
+        if rolling_snapshot:
+            # Rebuild the ref from the pack so the mount offers a fresh dated
+            # install again; the GC then finds the bytes unreferenced.
+            self.sync()
 
     def _key_in_other_refs(self, key: str) -> bool:
         for path in self.refs_dir.glob("*.json"):

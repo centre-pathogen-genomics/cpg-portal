@@ -8,7 +8,12 @@ import pytest
 from cpg_runner.__main__ import main
 from cpg_runner.api import create_app
 from cpg_runner.config import Resources, load_resources
-from cpg_runner.databases import DatabaseError, DatabaseStore, gc_databases
+from cpg_runner.databases import (
+    DatabaseError,
+    DatabaseStore,
+    gc_databases,
+    hash_key,
+)
 from cpg_runner.docker_args import build_data_install_args
 from cpg_runner.installer import Installer
 from cpg_runner.runs import TERMINAL_STATUSES, RunManager
@@ -535,6 +540,57 @@ def test_a_rolling_database_without_versions_has_an_install_prompt(tmp_path):
     _install(store, "mlst@latest")
     assert store.required_missing() == []
     assert [view.local for view in store.views()] == [True]
+
+
+def test_uninstalling_a_rolling_snapshot_removes_it_and_restores_the_prompt(
+    tmp_path,
+):
+    store = make_databases(
+        tmp_path,
+        entries=[
+            make_database(
+                versioning="rolling",
+                versions=["20260101.000000"],
+                default_version="20260101.000000",
+            )
+        ],
+    )
+    _install(store, "mlst@20260101.000000")
+    snapshot = next(view for view in store.views() if view.local)
+    artifacts = tmp_path / "databases" / "artifacts"
+
+    store.uninstall(snapshot.key)
+
+    views = {view.key: view.status for view in store.views()}
+    # The snapshot is gone, not left as an uninstalled row; the pack prompt is
+    # back as the fresh "install current data" action.
+    assert snapshot.key not in views
+    assert views == {"mlst@20260101.000000": "uninstalled"}
+    assert not (artifacts / hash_key(snapshot.key)).exists()
+
+    replacement = store.install_new_version(
+        "mlst@20260101.000000",
+        {},
+        version="20260102.000000",
+        docker=DataDocker(),
+        image_tag="cpg-runner-runtime:1",
+        log=lambda line: None,
+    )
+    assert replacement.key == "mlst@20260102.000000"
+    assert replacement.status == "installed"
+
+
+def test_uninstalling_a_pinned_version_keeps_it_reinstallable(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    _install(store, "mlst@1")
+
+    store.uninstall("mlst@1")
+
+    views = {view.key: view.status for view in store.views()}
+    assert views == {"mlst@1": "uninstalled"}
+
+    _install(store, "mlst@1")
+    assert store.views()[0].status == "installed"
 
 
 def test_pack_sync_keeps_locally_created_versions(tmp_path):

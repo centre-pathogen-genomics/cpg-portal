@@ -238,8 +238,10 @@ read-only at `/data/<mount>`.
 
 **Other operations.** `POST /api/data/{key}/default` makes one version the
 mount's default. `DELETE /api/data/{key}` deletes the bytes only when no other
-tool's ref lists the key; the entry stays as `uninstalled` so it can be
-installed again. GC removes artifacts no ref mentions, along with staging,
+tool's ref lists the key. A pinned version keeps its entry as `uninstalled` so
+it can be installed again; a rolling database's dated local snapshot is removed
+from the ref outright, and the pack's prompt returns as the fresh "install
+current data" action. GC removes artifacts no ref mentions, along with staging,
 config, env and trash leftovers of interrupted installs and failure files for
 versions nothing references. A mount marked `required` with no installed
 version is reported in `required_missing` and blocks runs. The local API
