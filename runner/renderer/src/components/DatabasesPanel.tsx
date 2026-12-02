@@ -10,7 +10,6 @@ import {
 } from "@/components/Data/databaseFields"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -62,10 +61,11 @@ export function DatabasesPanel({
   const [busy, setBusy] = useState<string | null>(null)
   const [installTarget, setInstallTarget] = useState<InstallTarget | null>(null)
   const [values, setValues] = useState<Record<string, string>>({})
-  // Update: install the result as a new version (keeping the old one), or
-  // re-install over the current version instead.
-  const [createNew, setCreateNew] = useState(true)
+  // Add a pinned version: its label, the command for that snapshot, and the
+  // size the portal should expect.
   const [newVersion, setNewVersion] = useState("")
+  const [newCommand, setNewCommand] = useState("")
+  const [newSize, setNewSize] = useState("")
   const [uninstallTarget, setUninstallTarget] = useState<DatabaseView | null>(
     null,
   )
@@ -114,13 +114,17 @@ export function DatabasesPanel({
     setBusy(view.key)
     try {
       const path = `/data/${encodeURIComponent(view.key)}/${mode}`
+      const pinned = view.database.versioning === "pinned"
+      const size = Number.parseInt(newSize, 10)
       const result = await api.post<DatabaseView>(
         path,
         mode === "update"
           ? {
               vars: supplied,
-              create_new: createNew,
-              version: createNew ? newVersion.trim() || null : null,
+              create_new: true,
+              version: pinned ? newVersion.trim() || null : null,
+              install_command: pinned ? newCommand.trim() || null : null,
+              size_bytes: pinned && Number.isFinite(size) ? size : null,
             }
           : { vars: supplied },
       )
@@ -220,8 +224,9 @@ export function DatabasesPanel({
               installed[0] ??
               rollingPrompt ??
               available[0]
-            const updateMode =
-              installed.length > 0 || !rolling ? "update" : "install"
+            // Both header actions build a new version: Add version for a
+            // pinned database, Update to latest for a rolling one.
+            const updateMode = "update"
             return (
               <div
                 key={`${group.mount}-${group.name}`}
@@ -265,8 +270,13 @@ export function DatabasesPanel({
                       onClick={() => {
                         setInstallTarget({ view: updateView, mode: updateMode })
                         setValues({})
-                        setCreateNew(true)
                         setNewVersion("")
+                        setNewCommand(updateView.install_command)
+                        setNewSize(
+                          updateView.size_bytes
+                            ? String(updateView.size_bytes)
+                            : "",
+                        )
                       }}
                     >
                       {rolling ? "Update to latest" : "Add version"}
@@ -461,19 +471,21 @@ export function DatabasesPanel({
             setInstallTarget(null)
             setValues({})
             setNewVersion("")
+            setNewCommand("")
+            setNewSize("")
           }
         }}
       >
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
-              {installTarget?.mode === "update"
-                ? createNew
-                  ? `Install a new version of ${installTarget.view.database.name}`
-                  : `Replace ${installTarget.view.database.name} v${installTarget.view.version}`
-                : `Install ${
+              {installTarget?.mode === "install"
+                ? `Install ${
                     installTarget ? label(installTarget.view) : "database"
-                  }`}
+                  }`
+                : installTarget?.view.database.versioning === "rolling"
+                  ? `Update ${installTarget?.view.database.name ?? ""} to latest`
+                  : `Add a version of ${installTarget?.view.database.name ?? ""}`}
             </DialogTitle>
             <DialogDescription>
               {installTarget?.view.database.versioning === "rolling"
@@ -481,9 +493,7 @@ export function DatabasesPanel({
                   ? "Fetches today's data and installs it as a new version dated at install time; the earlier version keeps its bytes."
                   : "Fetches today's data on this computer and dates it at install time; every tool that uses this database shares the result."
                 : installTarget?.mode === "update"
-                  ? createNew
-                    ? "Re-runs this database's install command and installs the result as a new version. The current version stays installed, and runs switch to the new one once it is ready."
-                    : "Re-runs this database's install command and replaces the installed bytes of this version for every tool that shares it."
+                  ? "Give the upstream version and the command for that snapshot, usually a new tarball URL. Runs switch to it as soon as it finishes installing."
                   : "Runs this database's install command on this computer. The installed bytes are shared by every tool that uses this version."}
             </DialogDescription>
           </DialogHeader>
@@ -491,39 +501,45 @@ export function DatabasesPanel({
             {installTarget?.mode === "update" &&
               installTarget.view.database.versioning === "pinned" && (
                 <>
-                  <div className="flex items-start gap-2">
-                    <Checkbox
-                      id="create-new-database"
-                      className="mt-0.5"
-                      checked={createNew}
-                      onCheckedChange={(checked) =>
-                        setCreateNew(checked === true)
-                      }
+                  <div>
+                    <Label htmlFor="new-database-version">Version *</Label>
+                    <Input
+                      id="new-database-version"
+                      className="mt-2"
+                      value={newVersion}
+                      onChange={(event) => setNewVersion(event.target.value)}
+                      placeholder="e.g. 20260626"
                     />
-                    <div>
-                      <Label htmlFor="create-new-database">
-                        Create a new database instead of replacing the current
-                        version
-                      </Label>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        The result is installed as a new version and the current
-                        one stays installed. Clear this to re-install over the
-                        current version instead.
-                      </p>
-                    </div>
                   </div>
-                  {createNew && (
-                    <div>
-                      <Label htmlFor="new-database-version">Version</Label>
-                      <Input
-                        id="new-database-version"
-                        className="mt-2"
-                        value={newVersion}
-                        onChange={(event) => setNewVersion(event.target.value)}
-                        placeholder="Required, e.g. 20260101"
-                      />
-                    </div>
-                  )}
+                  <div>
+                    <Label htmlFor="new-database-command">
+                      Install command
+                    </Label>
+                    <textarea
+                      id="new-database-command"
+                      className="border-input focus-visible:border-ring focus-visible:ring-ring/50 mt-2 min-h-24 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-[3px]"
+                      value={newCommand}
+                      onChange={(event) => setNewCommand(event.target.value)}
+                    />
+                    <p className="text-muted-foreground mt-1 text-xs">
+                      Prefilled from the database template. Change it here for a
+                      version that fetches something else.
+                    </p>
+                  </div>
+                  <div>
+                    <Label htmlFor="new-database-size">
+                      Expected size in bytes
+                    </Label>
+                    <Input
+                      id="new-database-size"
+                      type="number"
+                      min={0}
+                      className="mt-2"
+                      value={newSize}
+                      onChange={(event) => setNewSize(event.target.value)}
+                      placeholder="Optional"
+                    />
+                  </div>
                 </>
               )}
             <InstallValuesFields
@@ -540,8 +556,7 @@ export function DatabasesPanel({
                 busy !== null ||
                 (installTarget?.mode === "update" &&
                   installTarget.view.database.versioning === "pinned" &&
-                  createNew &&
-                  newVersion.trim() === "")
+                  (newVersion.trim() === "" || newCommand.trim() === ""))
               }
               onClick={() => {
                 if (!installTarget) return
@@ -549,11 +564,7 @@ export function DatabasesPanel({
               }}
             >
               {busy !== null && <LoaderCircle className="animate-spin" />}
-              {installTarget?.mode === "update"
-                ? createNew
-                  ? "Install"
-                  : "Replace"
-                : "Install"}
+              Install
             </Button>
             <Button
               type="button"

@@ -440,6 +440,41 @@ def test_a_new_version_can_be_given_a_version(tmp_path):
     assert statuses == {"mlst@1": "installed", "mlst@2": "installed"}
 
 
+def test_a_new_pinned_version_can_override_command_and_size(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    client = _client(tmp_path, store)
+
+    response = client.post(
+        "/api/data/mlst@1/update",
+        json={
+            "version": "2026-02",
+            "install_command": "fetch --new {{ dest }}",
+            "size_bytes": 4096,
+        },
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 200, response.text
+    view = response.json()
+    assert view["key"] == "mlst@2026-02"
+    assert view["install_command"] == "fetch --new {{ dest }}"
+    assert view["size_bytes"] == 4096
+
+
+def test_a_new_version_needs_a_command(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    client = _client(tmp_path, store)
+
+    response = client.post(
+        "/api/data/mlst@1/update",
+        json={"version": "2026-02", "install_command": "  "},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 400
+    assert "command is required" in response.json()["detail"]
+
+
 def test_a_new_version_rejects_a_version_that_exists(tmp_path):
     store = make_databases(tmp_path, entries=[make_database()])
     client = _client(tmp_path, store)

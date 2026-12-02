@@ -79,6 +79,9 @@ class DatabaseUpdateRequest(DatabaseVarsRequest):
     # the install into the same version, replacing its shared bytes.
     create_new: bool = True
     version: str | None = None
+    # A pinned snapshot may override the template command and declare its size.
+    install_command: str | None = None
+    size_bytes: int | None = None
 
 
 def create_app(
@@ -300,6 +303,8 @@ def create_app(
                 options.vars,
                 create_new=options.create_new,
                 version=options.version,
+                install_command=options.install_command,
+                size_bytes=options.size_bytes,
             )
         except InstallAlreadyRunning as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc

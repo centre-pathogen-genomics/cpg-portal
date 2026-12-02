@@ -778,6 +778,8 @@ class DatabaseStore:
         values: dict[str, str],
         *,
         version: str | None = None,
+        install_command: str | None = None,
+        size_bytes: int | None = None,
         docker: Docker,
         image_tag: str,
         log: Callable[[str], None],
@@ -810,11 +812,22 @@ class DatabaseStore:
                 f"{source.database.name} v{resolved_version} already exists; "
                 "type a different version."
             )
+        command = (
+            install_command
+            if install_command is not None
+            else source.install_command
+        )
+        if not command.strip():
+            raise DatabaseError("Install command is required")
         derived = source.model_copy(
             update={
                 "local": True,
                 "is_default": True,
                 "version": resolved_version,
+                "install_command": command,
+                "size_bytes": (
+                    size_bytes if size_bytes is not None else source.size_bytes
+                ),
             }
         )
         self._install_entry(

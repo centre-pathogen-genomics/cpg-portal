@@ -319,6 +319,8 @@ class Installer:
         *,
         create_new: bool,
         version: str | None = None,
+        install_command: str | None = None,
+        size_bytes: int | None = None,
     ) -> DatabaseView:
         """Create a new version, or re-install over the current one."""
         view = next(
@@ -336,6 +338,8 @@ class Installer:
                         key,
                         values,
                         version=version,
+                        install_command=install_command,
+                        size_bytes=size_bytes,
                         docker=self.docker,
                         image_tag=self.runner.runtime_image.tag,
                         log=self._log,
