@@ -266,6 +266,10 @@ error.
 - A mount's default is one version. `default_version_id = null` on the portal
   and the newest installed version otherwise; the runner keeps one default per
   mount in its ref file.
+- A tool that mounts two or more databases must address them by name with
+  `databases['name']`; `database` is only valid for a single mount, and a
+  command that uses it is rejected when the tool is saved (create, update or
+  attach), not when a user tries to run it.
 - Unknown, foreign or uninstalled version selections fail; nothing silently
   falls back to another version.
 - Required mounts without an installed version block runs and appear in

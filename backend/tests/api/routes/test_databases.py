@@ -23,6 +23,7 @@ from app.api.routes.databases import (
 )
 from app.api.routes.tools import (
     attach_tool_database,
+    create_tool,
     detach_tool_database,
     read_tool_databases,
     update_tool_database,
@@ -38,8 +39,10 @@ from app.models import (
     DataInstallRequest,
     InstallVar,
     Tool,
+    ToolCreate,
     ToolDatabase,
     ToolDatabaseAttach,
+    ToolDatabaseRef,
     ToolDatabaseUpdate,
     ToolStatus,
     User,
@@ -507,6 +510,69 @@ def test_install_rejects_unknown_values(db: Session, monkeypatch) -> None:
         )
     assert exc_info.value.status_code == 400
     assert "NOT_DECLARED" in exc_info.value.detail
+
+
+def test_two_databases_reject_a_singular_database_command_at_save(
+    db: Session,
+) -> None:
+    first = _database(db, f"db-{random_lower_string()}")
+    second = _database(db, f"db-{random_lower_string()}")
+    tool_in = ToolCreate(
+        name=f"tool-{random_lower_string()}",
+        command="cat {{ database.path }}/data.txt",
+        data=[
+            ToolDatabaseRef(name="one", database_id=first.id),
+            ToolDatabaseRef(name="two", database_id=second.id),
+        ],
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        create_tool(session=db, tool_in=tool_in)
+
+    assert exc_info.value.status_code == 400
+    assert "databases['name']" in exc_info.value.detail
+    assert "mounts 2 databases" in exc_info.value.detail
+
+
+def test_two_databases_accept_a_named_databases_command(db: Session) -> None:
+    first = _database(db, f"db-{random_lower_string()}")
+    second = _database(db, f"db-{random_lower_string()}")
+    tool_in = ToolCreate(
+        name=f"tool-{random_lower_string()}",
+        command="cat {{ databases['one'].path }}/data.txt",
+        data=[
+            ToolDatabaseRef(name="one", database_id=first.id),
+            ToolDatabaseRef(name="two", database_id=second.id),
+        ],
+    )
+
+    public = create_tool(session=db, tool_in=tool_in)
+
+    assert len(public.data) == 2
+
+
+def test_attaching_a_second_database_rejects_a_singular_command(
+    db: Session,
+) -> None:
+    tool = Tool(
+        name=f"tool-{random_lower_string()}",
+        command="cat {{ database.path }}/data.txt",
+        enabled=True,
+        is_default=True,
+        status=ToolStatus.installed,
+    )
+    db.add(tool)
+    db.commit()
+    db.refresh(tool)
+    first = _database(db, f"db-{random_lower_string()}")
+    second = _database(db, f"db-{random_lower_string()}")
+    _attach(db, tool, first, name="one")
+
+    with pytest.raises(HTTPException) as exc_info:
+        _attach(db, tool, second, name="two")
+
+    assert exc_info.value.status_code == 400
+    assert "databases['name']" in exc_info.value.detail
 
 
 def test_database_lists_the_tools_that_mount_it(db: Session) -> None:
