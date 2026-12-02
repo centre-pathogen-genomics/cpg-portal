@@ -4,9 +4,9 @@ import { toast } from "sonner"
 import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog"
 import {
   InstallValuesFields,
-  sizeLabel,
   STATUS_LABEL,
   STATUS_VARIANT,
+  sizeLabel,
 } from "@/components/Data/databaseFields"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -339,7 +339,10 @@ export function DatabasesPanel({
                                     variant="destructive"
                                     onSelect={() => setUninstallTarget(view)}
                                   >
-                                    Uninstall
+                                    {view.local &&
+                                    view.database.versioning === "rolling"
+                                      ? "Uninstall and delete"
+                                      : "Uninstall"}
                                   </DropdownMenuItem>
                                 </DropdownMenuContent>
                               </DropdownMenu>
@@ -534,9 +537,24 @@ export function DatabasesPanel({
         onOpenChange={(open) => {
           if (!open) setUninstallTarget(null)
         }}
-        title={`Uninstall ${uninstallTarget ? label(uninstallTarget) : "database"}?`}
-        description="Deletes the installed bytes. Other tools share them and cannot run with this version until it is installed again."
-        confirmLabel="Uninstall"
+        title={
+          uninstallTarget?.local &&
+          uninstallTarget.database.versioning === "rolling"
+            ? `Uninstall and delete ${label(uninstallTarget)}?`
+            : `Uninstall ${uninstallTarget ? label(uninstallTarget) : "database"}?`
+        }
+        description={
+          uninstallTarget?.local &&
+          uninstallTarget.database.versioning === "rolling"
+            ? "Deletes this dated snapshot and its bytes. The database will offer a fresh install of current data, not this version again."
+            : "Deletes the installed bytes. Other tools share them and cannot run with this version until it is installed again."
+        }
+        confirmLabel={
+          uninstallTarget?.local &&
+          uninstallTarget.database.versioning === "rolling"
+            ? "Uninstall and delete"
+            : "Uninstall"
+        }
         pending={busy !== null}
         onConfirm={() => {
           if (uninstallTarget) void uninstall(uninstallTarget)
