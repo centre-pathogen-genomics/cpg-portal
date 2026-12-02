@@ -3,11 +3,11 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
-} from "@tanstack/react-query"
-import { useEffect, useMemo, useState } from "react"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { MultiSelect } from "@/components/ui/multi-select"
+} from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { MultiSelect } from "@/components/ui/multi-select";
 import {
   type FilePublic,
   FilesService,
@@ -16,28 +16,30 @@ import {
   type RunPublic,
   type ToolDatabasePublic,
   type ToolStatus,
-} from "../../client"
+} from "../../client";
 import {
   createRunMutation,
   readToolDatabasesOptions,
-} from "../../client/@tanstack/react-query.gen"
-import useAuth from "../../hooks/useAuth"
-import useCustomToast from "../../hooks/useCustomToast"
-import type { FileUnit } from "../../lib/run-params"
-import { handleError } from "../../utils"
-import TagInput from "../Common/TagInput"
-import FileUploadButton from "../Files/UploadFileButtonWithProgress"
-import EmailOnFinished from "./EmailOnFinished"
-import ToolRunForm, { type LocalFilePickerProps } from "./ToolRunForm"
+} from "../../client/@tanstack/react-query.gen";
+import useAuth from "../../hooks/useAuth";
+import useCustomToast from "../../hooks/useCustomToast";
+import type { FileUnit } from "../../lib/run-params";
+import { handleError } from "../../utils";
+import TagInput from "../Common/TagInput";
+import FileUploadButton from "../Files/UploadFileButtonWithProgress";
+import EmailOnFinished from "./EmailOnFinished";
+import ToolRunForm, { type LocalFilePickerProps } from "./ToolRunForm";
 
 interface FileParamProps {
-  param: Param
-  data: FilePublic[]
-  isLoading: boolean
-  values: string[]
-  updateValues: (update: (values: string[]) => string[]) => void
-  setIsLoading: (loading: boolean) => void
-  disabled: boolean
+  param: Param;
+  data: FilePublic[];
+  isLoading: boolean;
+  values: string[];
+  updateValues: (update: (values: string[]) => string[]) => void;
+  setIsLoading: (loading: boolean) => void;
+  /** An upload from this picker is in flight. */
+  uploading: boolean;
+  disabled: boolean;
 }
 
 const FileParam = ({
@@ -47,12 +49,13 @@ const FileParam = ({
   values,
   updateValues,
   setIsLoading,
+  uploading,
   disabled,
 }: FileParamProps) => {
   const fileLabel = (file: FilePublic) =>
     `${file.name} (${file.file_type}${
       file.is_group ? `, group of ${file.children?.length ?? 0}` : ""
-    })`
+    })`;
 
   return (
     <div className="flex flex-col gap-2">
@@ -67,14 +70,20 @@ const FileParam = ({
         }))}
         value={values}
         onValueChange={(nextValues) => updateValues(() => nextValues)}
-        placeholder={param.multiple ? "Choose multiple files" : "Choose a file"}
+        placeholder={
+          param.multiple
+            ? "Click here to choose multiple files"
+            : "Click here to choose a file"
+        }
         searchPlaceholder="Search files..."
         emptyMessage="No matching files found."
         disabled={disabled}
         loading={isLoading}
         aria-label={`Select files for ${param.name}`}
       />
-      {!disabled && (
+      {/* Uploading disables the form, but the uploader has to stay mounted to
+          show its progress rows. */}
+      {(!disabled || uploading) && (
         <FileUploadButton
           onComplete={(file) =>
             updateValues((currentValues) =>
@@ -88,28 +97,28 @@ const FileParam = ({
         />
       )}
     </div>
-  )
-}
+  );
+};
 
 interface RunToolFormProps {
-  toolId: string
-  params: Param[]
-  onSuccess?: (run: RunPublic) => void
-  isDisabled?: boolean
+  toolId: string;
+  params: Param[];
+  onSuccess?: (run: RunPublic) => void;
+  isDisabled?: boolean;
   /** The tool version's install state, for the one status banner. */
-  status?: ToolStatus
-  minCpus?: number | null
-  maxCpus?: number | null
-  defaultCpus?: number | null
+  status?: ToolStatus;
+  minCpus?: number | null;
+  maxCpus?: number | null;
+  defaultCpus?: number | null;
   /**
    * Values from an earlier run, to prefill the form with (e.g. a rerun):
    * `{...run.params, ...run.param_files}`. Anything that no longer fits is left
    * at its default.
    */
-  initialValues?: Record<string, unknown>
-  initialTags?: string[]
+  initialValues?: Record<string, unknown>;
+  initialTags?: string[];
   /** The threads the run being repeated used, clamped to the range now. */
-  initialThreads?: number | null
+  initialThreads?: number | null;
 }
 
 /**
@@ -130,16 +139,16 @@ const RunToolForm = ({
   initialTags,
   initialThreads,
 }: RunToolFormProps) => {
-  const queryClient = useQueryClient()
-  const showToast = useCustomToast()
-  const { user } = useAuth()
-  const [tags, setTags] = useState<string[]>(initialTags ?? [])
-  const [emailOnFinished, setEmailOnFinished] = useState(false)
-  const [runName, setRunName] = useState<string | null>(null)
-  const [uploading, setUploading] = useState(false)
+  const queryClient = useQueryClient();
+  const showToast = useCustomToast();
+  const { user } = useAuth();
+  const [tags, setTags] = useState<string[]>(initialTags ?? []);
+  const [emailOnFinished, setEmailOnFinished] = useState(false);
+  const [runName, setRunName] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   // The file pickers need the files a tool's file parameters may choose from.
-  const fileParams = params.filter((param) => param.param_type === "file")
+  const fileParams = params.filter((param) => param.param_type === "file");
   const fileQueries = useQueries({
     queries: fileParams.map((param) => ({
       enabled: !isDisabled,
@@ -153,10 +162,10 @@ const RunToolForm = ({
           },
         }).then(({ data }) => data?.data || []),
     })),
-  })
+  });
   const fileQueriesByParam = new Map(
     fileParams.map((param, index) => [param.name, fileQueries[index]]),
-  )
+  );
 
   // A tool's reference data is chosen per run. The attachment's resolved
   // version seeds the choice; the user may pick any installed version.
@@ -166,7 +175,7 @@ const RunToolForm = ({
     // Installing a tool also installs its required databases; the selector
     // has to pick that up without a reload.
     refetchInterval: (query) => {
-      const rows = query.state.data
+      const rows = query.state.data;
       return rows?.some((row) =>
         row.versions.some(
           (version) =>
@@ -175,20 +184,22 @@ const RunToolForm = ({
         ),
       )
         ? 3000
-        : false
+        : false;
     },
-  })
+  });
   const dataGroups = useMemo<ToolDatabasePublic[]>(
     () => toolData ?? [],
     [toolData],
-  )
-  const [dataSelection, setDataSelection] = useState<Record<string, string>>({})
+  );
+  const [dataSelection, setDataSelection] = useState<Record<string, string>>(
+    {},
+  );
   useEffect(() => {
-    if (!toolData) return
+    if (!toolData) return;
     setDataSelection((current) => {
-      const next: Record<string, string> = {}
+      const next: Record<string, string> = {};
       for (const row of dataGroups) {
-        const chosen = current[row.name]
+        const chosen = current[row.name];
         if (
           chosen &&
           row.versions.some(
@@ -196,38 +207,38 @@ const RunToolForm = ({
               version.id === chosen && version.status === "installed",
           )
         ) {
-          next[row.name] = chosen
-          continue
+          next[row.name] = chosen;
+          continue;
         }
         const fallback =
           row.versions.find(
             (version) =>
               version.id === row.resolved_version_id &&
               version.status === "installed",
-          ) ?? row.versions.find((version) => version.status === "installed")
-        if (fallback) next[row.name] = fallback.id
+          ) ?? row.versions.find((version) => version.status === "installed");
+        if (fallback) next[row.name] = fallback.id;
       }
-      return next
-    })
-  }, [toolData, dataGroups])
+      return next;
+    });
+  }, [toolData, dataGroups]);
 
   const missingRequiredData = dataGroups.some(
     (row) =>
       row.required &&
       !row.versions.some((version) => version.status === "installed"),
-  )
+  );
 
   const mutation = useMutation({
     ...createRunMutation(),
     onSuccess: (run: RunPublic) => {
-      showToast("Success!", `Run Queued (${run.id})`, "success")
-      onSuccess?.(run)
+      showToast("Success!", `Run Queued (${run.id})`, "success");
+      onSuccess?.(run);
     },
     onError: (error) => handleError(error, showToast),
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["toolRuns"] })
+      queryClient.invalidateQueries({ queryKey: ["toolRuns"] });
     },
-  })
+  });
 
   const renderFilePicker = ({
     param,
@@ -239,18 +250,19 @@ const RunToolForm = ({
       param={param}
       disabled={disabled}
       setIsLoading={setUploading}
+      uploading={uploading}
       data={fileQueriesByParam.get(param.name)?.data ?? []}
       isLoading={fileQueriesByParam.get(param.name)?.isLoading ?? false}
       values={values}
       updateValues={updateValues}
     />
-  )
+  );
 
   // A portal file stands for one unit, or for the files a group holds.
   const fileUnits = (param: Param): FileUnit[] =>
-    fileQueriesByParam.get(param.name)?.data ?? []
+    fileQueriesByParam.get(param.name)?.data ?? [];
 
-  const formDisabled = isDisabled || uploading || missingRequiredData
+  const formDisabled = isDisabled || uploading || missingRequiredData;
 
   // One banner for every reason runs cannot start; the states never overlap.
   const blockReason =
@@ -265,7 +277,7 @@ const RunToolForm = ({
           ? "uninstalled"
           : missingRequiredData
             ? "missing-data"
-            : null
+            : null;
   const statusMessage =
     blockReason === "installing"
       ? `This tool version is being ${
@@ -279,7 +291,7 @@ const RunToolForm = ({
           ? "This tool version is not installed, so runs cannot start yet. An administrator has to install it first."
           : blockReason === "missing-data"
             ? "A required database for this tool is not installed yet, so runs cannot start. An administrator has to install it first."
-            : null
+            : null;
   // Waiting resolves on its own, so it stays neutral; a missing install blocks
   // the user until an admin acts, so it warns; a failure is an error.
   const statusTone =
@@ -287,7 +299,7 @@ const RunToolForm = ({
       ? "border-destructive bg-destructive/10 text-destructive"
       : blockReason === "installing"
         ? "border-border bg-muted/50 text-muted-foreground"
-        : "border-amber-500/40 bg-amber-500/10"
+        : "border-amber-500/40 bg-amber-500/10";
 
   // Database selections render with the parameters: a non-admin only sees one
   // more input for the run, not a separate database concept.
@@ -296,10 +308,10 @@ const RunToolForm = ({
     dataGroups.map((row) => {
       const installed = row.versions.filter(
         (version) => version.status === "installed",
-      )
+      );
       // Nothing to choose: one installed version is used automatically, and a
       // database with nothing installed is simply not mounted.
-      if (installed.length <= 1) return null
+      if (installed.length <= 1) return null;
       return (
         <div className="pb-6" key={row.name}>
           <Label htmlFor={`data-${row.name}`}>
@@ -330,8 +342,8 @@ const RunToolForm = ({
             ))}
           </select>
         </div>
-      )
-    })
+      );
+    });
 
   return (
     <div>
@@ -352,14 +364,14 @@ const RunToolForm = ({
         fileUnits={fileUnits}
         onSubmit={async ({ params: values, cpus }) => {
           const data = dataGroups.flatMap((row) => {
-            const versionId = dataSelection[row.name]
-            if (!versionId) return []
+            const versionId = dataSelection[row.name];
+            if (!versionId) return [];
             const version = row.versions.find(
               (candidate) => candidate.id === versionId,
-            )
-            if (version?.status !== "installed") return []
-            return [{ name: row.name, version_id: versionId }]
-          })
+            );
+            if (version?.status !== "installed") return [];
+            return [{ name: row.name, version_id: versionId }];
+          });
           await mutation.mutateAsync({
             body: {
               params: values,
@@ -372,7 +384,7 @@ const RunToolForm = ({
               name: runName ?? undefined,
               cpus,
             },
-          })
+          });
         }}
         extras={
           <>
@@ -412,7 +424,7 @@ const RunToolForm = ({
         </div>
       )}
     </div>
-  )
-}
+  );
+};
 
-export default RunToolForm
+export default RunToolForm;
