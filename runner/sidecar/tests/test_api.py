@@ -1,14 +1,14 @@
 import os
 
-from fastapi.testclient import TestClient
-
 from cpg_runner.api import create_app
 from cpg_runner.state import StateStore
+from fastapi.testclient import TestClient
 from support import (
     FakeDocker,
     FakeDoctor,
     FakeInstaller,
     FakeRunManager,
+    make_databases,
     make_runner,
     make_tool,
 )
@@ -36,6 +36,7 @@ def _client(tmp_path, *, installer=None, doctor=None, environment_yml=None):
         installer=installer,
         runs=FakeRunManager(),
         store=store,
+        databases=make_databases(tmp_path),
         environment_yml=environment_yml,
     )
     return TestClient(app), installer

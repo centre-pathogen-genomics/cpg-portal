@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
+import { InstallValuesFields } from "@/components/Data/databaseFields"
 import RunTimeline, { type TimelinePhase } from "@/components/Runs/RunTimeline"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -10,8 +12,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { humanReadableFileSize } from "@/lib/format"
 import { api, errorMessage } from "../api"
-import type { InstallMessage, ToolConfig } from "../contracts"
+import type {
+  DatabasesPayload,
+  DatabaseView,
+  InstallMessage,
+  ToolConfig,
+} from "../contracts"
 import { LogPanel } from "./LogPanel"
 
 /** The installer's steps, in order. A step exists only once it is mentioned. */
@@ -19,6 +27,7 @@ const PHASES = [
   { id: "image", title: "Runtime image" },
   { id: "environment", title: "Tool environment" },
   { id: "post-install", title: "Post-install" },
+  { id: "databases", title: "Databases" },
 ] as const
 
 const DONE_LINES = [
@@ -28,6 +37,9 @@ const DONE_LINES = [
   "Tool environment installed.",
   "Post-install finished.",
 ]
+
+/** One database's install line says its phase is done. */
+const DATABASE_DONE = /^Database .+ installed\.$/
 
 const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g")
 
@@ -69,6 +81,8 @@ function phaseOf(line: string): string | null {
     line.startsWith("Still running post-install")
   )
     return "post-install"
+  if (line.startsWith("Installing database") || line.startsWith("Database "))
+    return "databases"
   return null
 }
 
@@ -90,7 +104,7 @@ function buildTimeline(
   for (const line of lines) {
     const id = phaseOf(line)
     if (id) {
-      if (DONE_LINES.includes(line)) {
+      if (DONE_LINES.includes(line) || DATABASE_DONE.test(line)) {
         states[id] = "completed"
         details[id] = ""
         current = null
@@ -158,6 +172,12 @@ export function InstallDialog({
   const [finished, setFinished] = useState(false)
   const [cancelled, setCancelled] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [databases, setDatabases] = useState<DatabaseView[]>([])
+  // Keys the user chose to install; required ones are always in here.
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [values, setValues] = useState<Record<string, Record<string, string>>>(
+    {},
+  )
   const socketRef = useRef<WebSocket | null>(null)
 
   const closeSocket = useCallback(() => {
@@ -215,6 +235,31 @@ export function InstallDialog({
   useEffect(() => closeSocket, [closeSocket])
 
   useEffect(() => {
+    if (!open) return
+    let live = true
+    void api
+      .get<DatabasesPayload>("/data")
+      .then((payload) => {
+        if (!live) return
+        setDatabases(payload.databases)
+        setSelected(
+          new Set(
+            payload.databases
+              .filter((view) => view.required)
+              .map((view) => view.key),
+          ),
+        )
+      })
+      .catch(() => {
+        if (!live) return
+        setDatabases([])
+      })
+    return () => {
+      live = false
+    }
+  }, [open])
+
+  useEffect(() => {
     if (!open || !installing || socketRef.current) return
     subscribe()
   }, [open, installing, subscribe])
@@ -228,7 +273,19 @@ export function InstallDialog({
     setCancelling(false)
     setLines([])
     try {
-      await api.post("/install")
+      await api.post(
+        "/install",
+        databases.length === 0
+          ? undefined
+          : {
+              databases: databases
+                .filter((view) => selected.has(view.key))
+                .map((view) => ({
+                  key: view.key,
+                  vars: values[view.key] ?? {},
+                })),
+            },
+      )
     } catch (error) {
       toast.error(errorMessage(error))
       setWorking(false)
@@ -278,6 +335,67 @@ export function InstallDialog({
         </DialogHeader>
 
         <div className="max-h-[55vh] overflow-auto pr-1">
+          {!busy && databases.length > 0 && (
+            <div className="mb-4">
+              <h3 className="mb-1 text-sm font-semibold">Databases</h3>
+              <p className="text-muted-foreground mb-2 text-xs">
+                Required databases are installed with the tool. Optional ones
+                can be added later from the Databases panel.
+              </p>
+              <div className="grid gap-2">
+                {databases.map((view) => {
+                  const checked = view.required || selected.has(view.key)
+                  const size = view.size_bytes
+                  return (
+                    <div key={view.key} className="rounded border p-2">
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id={`install-db-${view.key}`}
+                          checked={checked}
+                          disabled={view.required || working || installing}
+                          onCheckedChange={(next) => {
+                            setSelected((previous) => {
+                              const updated = new Set(previous)
+                              if (next === true) updated.add(view.key)
+                              else updated.delete(view.key)
+                              return updated
+                            })
+                          }}
+                        />
+                        <label
+                          htmlFor={`install-db-${view.key}`}
+                          className="flex-1 text-sm"
+                        >
+                          {view.database.name} v{view.version}
+                          {view.required ? " (required)" : ""}
+                        </label>
+                        {size ? (
+                          <span className="text-muted-foreground text-xs">
+                            {humanReadableFileSize(size)}
+                          </span>
+                        ) : null}
+                      </div>
+                      {checked && view.install_vars.length > 0 && (
+                        <div className="mt-2 grid gap-3 pl-6">
+                          <InstallValuesFields
+                            vars={view.install_vars}
+                            values={values[view.key] ?? {}}
+                            onChange={(next) =>
+                              setValues((previous) => ({
+                                ...previous,
+                                [view.key]: next,
+                              }))
+                            }
+                            idPrefix={`install-db-${view.key}`}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
           {timeline.length > 0 ? (
             <RunTimeline
               phases={timeline}

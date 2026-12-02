@@ -1,5 +1,11 @@
 import type { ReactNode } from "react"
-import { BookOpen, ExternalLink, Info, SlidersHorizontal } from "lucide-react"
+import {
+  BookOpen,
+  Database,
+  ExternalLink,
+  Info,
+  SlidersHorizontal,
+} from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -229,15 +235,17 @@ function ReadmeBadges({
 }
 
 /**
- * The tool page's three tabs — Configure, Documentation, Details — as one
- * shared component, so the desktop app and the portal show the same tool the
- * same way. Configure is the host's own content (the run form); the other two
+ * The tool page's tabs — Configure, Documentation, Details, and Databases when
+ * the host has them — as one shared component, so the desktop app and the
+ * portal show the same tool the same way. Configure and Databases are the
+ * host's own content (the run form, the local database store); the other two
  * render from the tool's metadata, with links opened by the host (the runner
  * routes them through its desktop bridge).
  */
 export function ToolTabs({
   tool,
   configure,
+  databases,
   onOpenExternal,
   defaultTab = "configure",
   environment,
@@ -245,9 +253,11 @@ export function ToolTabs({
   tool: ToolTabsTool
   /** The Configure tab's content, owned by the host (usually the run form). */
   configure: ReactNode
+  /** Tool data, when the host stores it; adds a Databases tab after Details. */
+  databases?: ReactNode
   /** Opens a link in the host's preferred way; defaults to an <a> tag. */
   onOpenExternal?: (url: string) => void
-  defaultTab?: "configure" | "documentation" | "details"
+  defaultTab?: "configure" | "documentation" | "details" | "databases"
   /** The tool's environment.yml, when the host can provide it. */
   environment?: string | null
 }) {
@@ -277,6 +287,15 @@ export function ToolTabs({
           <Info />
           Details
         </TabsTrigger>
+        {databases && (
+          <TabsTrigger
+            value="databases"
+            className="data-[state=inactive]:text-muted-foreground/55 data-[state=inactive]:[&_svg]:size-3.5"
+          >
+            <Database />
+            Databases
+          </TabsTrigger>
+        )}
       </TabsList>
 
       <TabsContent value="configure" className="mt-4">
@@ -415,6 +434,12 @@ export function ToolTabs({
           )}
         </dl>
       </TabsContent>
+
+      {databases && (
+        <TabsContent value="databases" className="mt-4">
+          {databases}
+        </TabsContent>
+      )}
     </Tabs>
   )
 }

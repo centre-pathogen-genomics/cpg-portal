@@ -7,14 +7,15 @@ import uuid
 from pathlib import Path
 
 from cpg_runner.config import RunnerConfig, ToolConfig
+from cpg_runner.databases import DatabaseStore, PackDatabase
 from cpg_runner.events import EventChannel
-from cpg_runner.installer import InstallBlocked, InstallAlreadyRunning
+from cpg_runner.installer import InstallAlreadyRunning, InstallBlocked
 from cpg_runner.runs import (
+    TERMINAL_STATUSES,
     RunConflict,
     RunFolderExists,
     RunNotFound,
     RunRecord,
-    TERMINAL_STATUSES,
 )
 
 
@@ -46,6 +47,55 @@ def make_runner(**overrides) -> RunnerConfig:
     }
     data.update(overrides)
     return RunnerConfig.model_validate(data)
+
+
+def make_databases(
+    tmp_path: Path,
+    *,
+    tool_id: str = "tool-1",
+    entries: list[PackDatabase] | None = None,
+) -> DatabaseStore:
+    """A store on a temp directory; no pack entries unless a test attaches one."""
+    return DatabaseStore(
+        databases_dir=tmp_path / "databases",
+        tool_id=tool_id,
+        pack_entries=list(entries or []),
+    )
+
+
+def make_database(
+    *,
+    name: str = "mlst",
+    version: str = "1",
+    versions: list[str] | None = None,
+    default_version: str | None = None,
+    mount_name: str | None = None,
+    required: bool = True,
+    versioning: str = "pinned",
+    install_vars: list[dict] | None = None,
+) -> PackDatabase:
+    """One pack entry: a database with the versions the portal published."""
+    labels = versions if versions is not None else [version]
+    return PackDatabase.model_validate(
+        {
+            "mount_name": mount_name or name,
+            "required": required,
+            "default_version": default_version or (labels[-1] if labels else None),
+            "database": {
+                "name": name,
+                "versioning": versioning,
+                "install_command": f"echo building {name}",
+                "install_vars": install_vars or [],
+            },
+            "versions": [
+                {
+                    "version": label,
+                    "install_command": f"echo building {name} {label}",
+                }
+                for label in labels
+            ],
+        }
+    )
 
 
 class FakeDocker:
@@ -134,6 +184,37 @@ def _work_dir(args: list[str]) -> Path | None:
     return None
 
 
+def _mount_source(args: list[str], target: str) -> Path | None:
+    """The host directory one `--mount` of a docker argv binds to ``target``."""
+    for arg in args:
+        if not arg.startswith("type=bind,source="):
+            continue
+        source, _, rest = arg[len("type=bind,source=") :].partition(",target=")
+        if rest == target:
+            return Path(source)
+    return None
+
+
+class DataDocker(FakeDocker):
+    """A database install writes its bytes into the ``/data`` bind mount."""
+
+    def __init__(self, *, files=None, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.files = files if files is not None else {"data.txt": "db\n"}
+
+    def run(self, args, on_line) -> int:
+        self.run_args.append(args)
+        data = _mount_source(args, "/data")
+        if data is not None and self.returncode == 0:
+            for name, content in self.files.items():
+                path = data / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+        for line in self.run_lines:
+            on_line(line)
+        return self.returncode
+
+
 def completed(returncode: int = 0, stdout="", stderr="") -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(
         args=[], returncode=returncode, stdout=stdout, stderr=stderr
@@ -205,13 +286,14 @@ class FakeInstaller:
     def env_installed(self) -> bool:
         return True
 
-    def start(self) -> str:
+    def start(self, databases=None) -> str:
         if self.blocked is not None:
             raise InstallBlocked(self.blocked)
         if self._running:
             raise InstallAlreadyRunning("Installation already running")
         self._running = True
         self.state = "installing"
+        self.selected = databases
         return "installing"
 
     def remove(self) -> str:
@@ -230,7 +312,9 @@ class FakeRunManager:
         self.records: dict[str, RunRecord] = {}
         self.channels: dict[str, EventChannel] = {}
 
-    def start(self, params: dict, cpus: int, *, name: str = "") -> RunRecord:
+    def start(
+        self, params: dict, cpus: int, *, name: str = "", databases=None
+    ) -> RunRecord:
         if params.get("fail"):
             raise ValueError("Missing required parameter: x")
         if params.get("conflict"):

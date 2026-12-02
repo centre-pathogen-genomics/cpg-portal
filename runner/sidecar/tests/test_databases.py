@@ -1,0 +1,623 @@
+"""The shared database store: pack sync, installs, mounts, API and GC."""
+
+import json
+import threading
+from pathlib import Path
+
+import pytest
+from cpg_runner.__main__ import main
+from cpg_runner.api import create_app
+from cpg_runner.config import Resources, load_resources
+from cpg_runner.databases import DatabaseError, DatabaseStore, gc_databases
+from cpg_runner.docker_args import build_data_install_args
+from cpg_runner.installer import Installer
+from cpg_runner.runs import TERMINAL_STATUSES, RunManager
+from cpg_runner.state import StateStore
+from fastapi.testclient import TestClient
+from support import (
+    DataDocker,
+    FakeDocker,
+    FakeDoctor,
+    FakeRunManager,
+    WritingDocker,
+    make_database,
+    make_databases,
+    make_runner,
+    make_tool,
+    wait_for,
+)
+
+HEADERS = {"X-CPG-Token": "test"}
+TOKEN = "test"
+
+
+def _state(tmp_path: Path, tool) -> StateStore:
+    store = StateStore(
+        tmp_path / "data",
+        tool_name=tool.name,
+        documents_dir=tmp_path / "documents",
+        default_cpus=1,
+    )
+    store.ensure_dirs()
+    store.save_settings(store.default_settings())
+    return store
+
+
+def _install(store: DatabaseStore, key: str, docker=None) -> None:
+    store.install(
+        key,
+        {},
+        force=False,
+        docker=docker or DataDocker(),
+        image_tag="cpg-runner-runtime:1",
+        log=lambda line: None,
+    )
+
+
+def _manager(
+    tmp_path: Path,
+    tool,
+    docker,
+    databases: DatabaseStore,
+) -> RunManager:
+    return RunManager(
+        tool=tool,
+        runner=make_runner(),
+        docker=docker,
+        store=_state(tmp_path, tool),
+        resources_dir=tmp_path / "resources",
+        databases=databases,
+    )
+
+
+def test_load_resources_reads_the_pack_databases(tmp_path):
+    resources_dir = tmp_path / "resources"
+    resources_dir.mkdir()
+    (resources_dir / "tool.json").write_text(make_tool().model_dump_json())
+    (resources_dir / "runner.json").write_text(make_runner().model_dump_json())
+    entry = make_database(versions=["1", "2"], default_version="2")
+    (resources_dir / "data.json").write_text(
+        json.dumps([entry.model_dump(mode="json")])
+    )
+
+    resources = load_resources(resources_dir)
+
+    assert [item.mount_name for item in resources.data] == ["mlst"]
+    assert resources.data[0].database.name == "mlst"
+    assert [version.version for version in resources.data[0].versions] == ["1", "2"]
+    assert resources.data[0].default_version == "2"
+    assert resources.data[0].database.install_command == "echo building mlst"
+
+
+def test_a_pack_without_databases_has_none(tmp_path):
+    resources_dir = tmp_path / "resources"
+    resources_dir.mkdir()
+    (resources_dir / "tool.json").write_text(make_tool().model_dump_json())
+    (resources_dir / "runner.json").write_text(make_runner().model_dump_json())
+
+    assert load_resources(resources_dir).data == []
+
+
+def test_pack_sync_keeps_the_users_default_choice(tmp_path):
+    entry = make_database(versions=["1", "2"], default_version="1")
+    store = make_databases(tmp_path, entries=[entry])
+    assert [view.is_default for view in store.views()] == [True, False]
+
+    store.promote("mlst@2")
+    assert [view.key for view in store.views() if view.is_default] == ["mlst@2"]
+
+    # The pack marks version 1 default again; the user's choice still wins.
+    reloaded = make_databases(tmp_path, entries=[entry])
+    assert [view.key for view in reloaded.views() if view.is_default] == ["mlst@2"]
+
+
+def test_pack_sync_drops_removed_versions_and_their_bytes(tmp_path):
+    store = make_databases(
+        tmp_path,
+        entries=[make_database(versions=["1", "2"], default_version="1")],
+    )
+    _install(store, "mlst@1")
+    _install(store, "mlst@2")
+
+    updated = make_databases(
+        tmp_path,
+        entries=[make_database(versions=["2"], default_version="2")],
+    )
+
+    assert [view.key for view in updated.views()] == ["mlst@2"]
+    artifacts = tmp_path / "databases" / "artifacts"
+    assert len([path for path in artifacts.iterdir() if path.is_dir()]) == 1
+
+
+def test_uninstall_falls_back_to_another_installed_version(tmp_path):
+    store = make_databases(
+        tmp_path,
+        entries=[make_database(versions=["1", "2"], default_version="1")],
+    )
+    assert store.required_missing() == ["mlst"]
+
+    _install(store, "mlst@1")
+    _install(store, "mlst@2")
+    store.promote("mlst@2")
+    store.uninstall("mlst@2")
+
+    statuses = {view.key: view.status for view in store.views()}
+    assert statuses == {"mlst@1": "installed", "mlst@2": "uninstalled"}
+    assert [
+        (plan.mount_name, plan.version, plan.path) for plan in store.mount_plan()
+    ] == [("mlst", "1", "/data/mlst")]
+    assert store.required_missing() == []
+
+    store.uninstall("mlst@1")
+    assert store.mount_plan() == []
+    assert store.required_missing() == ["mlst"]
+
+
+def test_a_failed_install_is_reported(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    docker = DataDocker(returncode=1)
+
+    with pytest.raises(Exception, match="line one"):
+        _install(store, "mlst@1", docker=docker)
+
+    view = store.views()[0]
+    assert view.status == "failed"
+    assert "line one" in (view.error or "")
+
+
+def test_a_database_reports_installing_while_its_command_runs(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    started = threading.Event()
+    release = threading.Event()
+
+    class BlockingDocker(DataDocker):
+        def run(self, args, on_line) -> int:
+            started.set()
+            assert release.wait(5)
+            return super().run(args, on_line)
+
+    thread = threading.Thread(
+        target=store.install,
+        kwargs={
+            "key": "mlst@1",
+            "values": {},
+            "force": False,
+            "docker": BlockingDocker(),
+            "image_tag": "cpg-runner-runtime:1",
+            "log": lambda line: None,
+        },
+        daemon=True,
+    )
+    thread.start()
+    assert started.wait(5)
+    assert [(view.key, view.status) for view in store.views()] == [
+        ("mlst@1", "installing")
+    ]
+    release.set()
+    thread.join(5)
+    assert [(view.key, view.status) for view in store.views()] == [
+        ("mlst@1", "installed")
+    ]
+
+
+def test_data_install_args_mount_data_and_config(tmp_path):
+    args = build_data_install_args(
+        docker_bin="docker",
+        tool_id="tool-1",
+        image_tag="cpg-runner-runtime:1",
+        artifact_dir=tmp_path / "staging",
+        config_dir=tmp_path / "config",
+        env_file=tmp_path / "env",
+        install_command="build-data",
+    )
+
+    assert args[:3] == ["docker", "run", "--rm"]
+    assert args[args.index("--name") + 1] == "cpg-runner-data-tool-1"
+    # Database installs download data, so they always have network access.
+    assert args[args.index("--network") + 1] == "bridge"
+    assert f"type=bind,source={tmp_path / 'staging'},target=/data" in args
+    assert f"type=bind,source={tmp_path / 'config'},target=/config" in args
+    assert args[args.index("--env-file") + 1] == str(tmp_path / "env")
+    assert args[-3:] == ["/bin/bash", "-lc", "build-data"]
+
+
+def test_the_installer_installs_the_selected_databases(tmp_path):
+    required = make_database()
+    optional = make_database(name="kraken", required=False)
+    store = make_databases(tmp_path, entries=[required, optional])
+    tool = make_tool()
+    docker = DataDocker()
+    installer = Installer(
+        resources=Resources(tool=tool, runner=make_runner()),
+        docker=docker,
+        doctor=FakeDoctor(),
+        store=_state(tmp_path, tool),
+        databases=store,
+    )
+
+    # No selection means every required entry, and only those.
+    installer.start()
+    wait_for(lambda: installer.state == "installed")
+
+    statuses = {
+        view.database.name: view.status for view in store.views()
+    }
+    assert statuses == {"kraken": "uninstalled", "mlst": "installed"}
+    assert docker.run_args[0][docker.run_args[0].index("--name") + 1] == (
+        "cpg-runner-data-tool-1"
+    )
+
+
+def test_a_run_mounts_and_renders_its_database(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    _install(store, "mlst@1")
+    tool = make_tool(command="cat {{ database.path }}/data.txt > out.txt")
+    docker = WritingDocker()
+    manager = _manager(tmp_path, tool, docker, store)
+
+    record = manager.start({}, 1)
+    wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
+
+    done = manager.get(record.id)
+    assert done.status == "completed", done.stdout
+    assert "/data/mlst" in done.command
+    assert done.data == [
+        {
+            "name": "mlst",
+            "version_id": None,
+            "version": "1",
+            "path": "/data/mlst",
+            "content_sha256": None,
+        }
+    ]
+    assert any(
+        arg.endswith("target=/data/mlst,readonly") for arg in docker.run_args[0]
+    )
+
+
+def test_mount_plan_honours_a_run_selection(tmp_path):
+    store = make_databases(
+        tmp_path,
+        entries=[make_database(versions=["1", "2"], default_version="1")],
+    )
+    _install(store, "mlst@1")
+    _install(store, "mlst@2")
+
+    assert [plan.key for plan in store.mount_plan()] == ["mlst@1"]
+    assert [plan.key for plan in store.mount_plan({"mlst": "mlst@2"})] == [
+        "mlst@2"
+    ]
+    with pytest.raises(DatabaseError, match="not installed"):
+        store.mount_plan({"mlst": "mlst@3"})
+    with pytest.raises(DatabaseError, match="mounts no database"):
+        store.mount_plan({"nope": "mlst@1"})
+
+
+def test_a_run_can_pick_a_non_default_version(tmp_path):
+    store = make_databases(
+        tmp_path,
+        entries=[make_database(versions=["1", "2"], default_version="1")],
+    )
+    _install(store, "mlst@1")
+    _install(store, "mlst@2")
+    tool = make_tool(
+        command="cat {{ databases['mlst'].path }}/data.txt > out.txt"
+    )
+    docker = WritingDocker()
+    manager = _manager(tmp_path, tool, docker, store)
+
+    record = manager.start({}, 1, databases={"mlst": "mlst@2"})
+    wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
+
+    done = manager.get(record.id)
+    assert done.status == "completed", done.stdout
+    assert done.data == [
+        {
+            "name": "mlst",
+            "version_id": None,
+            "version": "2",
+            "path": "/data/mlst",
+            "content_sha256": None,
+        }
+    ]
+    assert any(
+        arg.endswith("target=/data/mlst,readonly") for arg in docker.run_args[0]
+    )
+
+
+def test_a_run_refuses_a_missing_required_database(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    manager = _manager(tmp_path, make_tool(), FakeDocker(), store)
+
+    with pytest.raises(
+        ValueError, match="Required database not installed: mlst"
+    ):
+        manager.start({}, 1)
+
+
+def _client(
+    tmp_path: Path, store: DatabaseStore, *, docker=None
+) -> TestClient:
+    tool = make_tool()
+    state = _state(tmp_path, tool)
+    app = create_app(
+        token=TOKEN,
+        tool=tool,
+        runner=make_runner(),
+        docker=FakeDocker(),
+        doctor=FakeDoctor(),
+        installer=Installer(
+            resources=Resources(tool=tool, runner=make_runner()),
+            docker=docker or DataDocker(),
+            doctor=FakeDoctor(),
+            store=state,
+            databases=store,
+        ),
+        runs=FakeRunManager(),
+        store=state,
+        databases=store,
+    )
+    return TestClient(app)
+
+
+def test_the_api_installs_updates_and_uninstalls_a_database(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    client = _client(tmp_path, store)
+
+    listed = client.get("/api/data", headers=HEADERS).json()
+    assert listed["databases"][0]["key"] == "mlst@1"
+    assert listed["databases"][0]["status"] == "uninstalled"
+    assert listed["databases"][0]["database"]["name"] == "mlst"
+    assert listed["databases"][0]["version"] == "1"
+    assert listed["required_missing"] == ["mlst"]
+
+    installed = client.post("/api/data/mlst@1/install", json={}, headers=HEADERS)
+    assert installed.status_code == 200, installed.text
+    assert installed.json()["status"] == "installed"
+
+    removed = client.delete("/api/data/mlst@1", headers=HEADERS)
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["databases"][0]["status"] == "uninstalled"
+    assert removed.json()["required_missing"] == ["mlst"]
+
+
+def test_the_api_update_installs_a_new_dated_version_for_a_rolling_database(
+    tmp_path,
+):
+    store = make_databases(
+        tmp_path, entries=[make_database(versioning="rolling")]
+    )
+    client = _client(tmp_path, store)
+    installed = client.post(
+        "/api/data/mlst@1/install", json={}, headers=HEADERS
+    )
+    assert installed.status_code == 200, installed.text
+    first = installed.json()
+    assert first["key"] != "mlst@1"
+    assert first["version"] != "1"
+    assert first["local"] is True
+    assert first["is_default"] is True
+
+    response = client.post(
+        f"/api/data/{first['key']}/update", json={"vars": {}}, headers=HEADERS
+    )
+
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    assert updated["key"] != first["key"]
+    assert updated["local"] is True
+    assert updated["is_default"] is True
+    statuses = {view.key: view.status for view in store.views()}
+    assert statuses[first["key"]] == "installed"
+    assert statuses[updated["key"]] == "installed"
+
+
+def test_a_new_version_can_be_given_a_version(tmp_path):
+    store = make_databases(
+        tmp_path, entries=[make_database(versions=["1"], default_version="1")]
+    )
+    client = _client(tmp_path, store)
+    client.post("/api/data/mlst@1/install", json={}, headers=HEADERS)
+
+    response = client.post(
+        "/api/data/mlst@1/update",
+        json={"version": "2"},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    assert updated["key"] == "mlst@2"
+    assert updated["version"] == "2"
+    assert updated["is_default"] is True
+    statuses = {view.key: view.status for view in store.views()}
+    assert statuses == {"mlst@1": "installed", "mlst@2": "installed"}
+
+
+def test_a_new_version_rejects_a_version_that_exists(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    client = _client(tmp_path, store)
+    client.post("/api/data/mlst@1/install", json={}, headers=HEADERS)
+
+    response = client.post(
+        "/api/data/mlst@1/update",
+        json={"version": "1"},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 400
+    assert "already exists" in response.json()["detail"]
+
+
+def test_a_pinned_new_version_needs_a_label(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    client = _client(tmp_path, store)
+    client.post("/api/data/mlst@1/install", json={}, headers=HEADERS)
+
+    response = client.post(
+        "/api/data/mlst@1/update", json={"vars": {}}, headers=HEADERS
+    )
+
+    assert response.status_code == 400
+    assert "needs a version label" in response.json()["detail"]
+
+
+def test_the_api_update_can_replace_the_current_version(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    docker = DataDocker()
+    client = _client(tmp_path, store, docker=docker)
+    client.post("/api/data/mlst@1/install", json={}, headers=HEADERS)
+
+    response = client.post(
+        "/api/data/mlst@1/update",
+        json={"create_new": False},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 200, response.text
+    replaced = response.json()
+    assert replaced["key"] == "mlst@1"
+    assert replaced["status"] == "installed"
+    # The install command ran again, over the same shared version.
+    assert len(docker.run_args) == 2
+    assert [view.key for view in store.views()] == ["mlst@1"]
+
+
+def test_a_rolling_database_installs_as_a_dated_version(tmp_path):
+    entry = make_database(
+        version="20261129.055233", versioning="rolling"
+    )
+    store = make_databases(tmp_path, entries=[entry])
+    # The pack's dated versions are history: one prompt stands in.
+    assert [(view.key, view.status) for view in store.views()] == [
+        ("mlst@20261129.055233", "uninstalled")
+    ]
+
+    client = _client(tmp_path, store)
+    installed = client.post(
+        "/api/data/mlst%4020261129.055233/install",
+        json={},
+        headers=HEADERS,
+    )
+    assert installed.status_code == 200, installed.text
+    view = installed.json()
+    assert view["key"] != "mlst@20261129.055233"
+    assert view["local"] is True
+    assert view["is_default"] is True
+    assert view["status"] == "installed"
+    assert [entry.key for entry in store.views()] == [view["key"]]
+
+    # A pack re-import does not bring the prompt back.
+    reloaded = make_databases(tmp_path, entries=[entry])
+    assert [entry.key for entry in reloaded.views()] == [view["key"]]
+
+
+def test_rolling_pack_versions_collapse_to_one_prompt(tmp_path):
+    entry = make_database(
+        versions=["20261129.055233", "20261130.002800"],
+        default_version="20261130.002800",
+        versioning="rolling",
+    )
+    store = make_databases(tmp_path, entries=[entry])
+
+    assert [(view.key, view.is_default) for view in store.views()] == [
+        ("mlst@20261130.002800", True)
+    ]
+
+
+def test_a_rolling_database_without_versions_has_an_install_prompt(tmp_path):
+    entry = make_database(versioning="rolling", versions=[])
+    store = make_databases(tmp_path, entries=[entry])
+
+    assert [(view.key, view.status) for view in store.views()] == [
+        ("mlst@latest", "uninstalled")
+    ]
+    _install(store, "mlst@latest")
+    assert store.required_missing() == []
+    assert [view.local for view in store.views()] == [True]
+
+
+def test_pack_sync_keeps_locally_created_versions(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    client = _client(tmp_path, store)
+    client.post("/api/data/mlst@1/install", json={}, headers=HEADERS)
+    updated = client.post(
+        "/api/data/mlst@1/update", json={"version": "2"}, headers=HEADERS
+    ).json()
+
+    reloaded = make_databases(tmp_path, entries=[make_database()])
+    views = {view.key: view for view in reloaded.views()}
+    assert updated["key"] in views
+    assert views[updated["key"]].status == "installed"
+    assert views[updated["key"]].is_default is True
+
+    # A pack that no longer attaches the mount drops the local version.
+    assert make_databases(tmp_path, entries=[]).views() == []
+
+
+def test_the_api_promotes_the_default_and_rejects_unknown_keys(tmp_path):
+    store = make_databases(
+        tmp_path,
+        entries=[make_database(versions=["1", "2"], default_version="1")],
+    )
+    client = _client(tmp_path, store)
+    client.post("/api/data/mlst@1/install", json={}, headers=HEADERS)
+    client.post("/api/data/mlst@2/install", json={}, headers=HEADERS)
+
+    promoted = client.post("/api/data/mlst@2/default", headers=HEADERS)
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["is_default"] is True
+
+    missing = client.post("/api/data/nope@9/install", json={}, headers=HEADERS)
+    assert missing.status_code == 404
+
+
+def test_the_api_installs_only_the_chosen_databases(tmp_path):
+    required = make_database()
+    optional = make_database(name="kraken", required=False)
+    store = make_databases(tmp_path, entries=[required, optional])
+    client = _client(tmp_path, store)
+
+    response = client.post(
+        "/api/install",
+        json={"databases": [{"key": "kraken@1", "vars": {}}]},
+        headers=HEADERS,
+    )
+    assert response.status_code == 202, response.text
+    wait_for(
+        lambda: {
+            view.database.name: view.status for view in store.views()
+        }
+        == {"kraken": "installed", "mlst": "uninstalled"}
+    )
+
+
+def test_gc_removes_unreferenced_artifacts(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+    _install(store, "mlst@1")
+    artifacts = tmp_path / "databases" / "artifacts"
+    leftover = artifacts / ".staging-leftover"
+    leftover.mkdir()
+
+    store.ref_path.unlink()
+    assert main(["--gc", "--databases-dir", str(tmp_path / "databases")]) == 0
+
+    assert not leftover.exists()
+    assert [path for path in artifacts.iterdir() if path.is_dir()] == []
+
+
+def test_gc_keeps_an_artifact_another_tool_references(tmp_path):
+    store = make_databases(
+        tmp_path, entries=[make_database()], tool_id="tool-1"
+    )
+    _install(store, "mlst@1")
+    other = make_databases(
+        tmp_path, entries=[make_database()], tool_id="tool-2"
+    )
+
+    gc_databases(tmp_path / "databases")
+
+    assert other.views()[0].status == "installed"
+    store.ref_path.unlink()
+    gc_databases(tmp_path / "databases")
+    assert len(list((tmp_path / "databases" / "artifacts").iterdir())) == 1

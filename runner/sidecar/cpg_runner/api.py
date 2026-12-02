@@ -23,17 +23,23 @@ from pydantic import BaseModel, Field
 from app.core.file_types import FileTypes
 
 from .config import RunnerConfig, ToolConfig
+from .databases import DatabaseError, DatabaseStore, DatabaseView
 from .docker_cli import Docker
 from .doctor import Doctor
 from .events import EventChannel
-from .installer import InstallBlocked, InstallAlreadyRunning, Installer
+from .installer import (
+    InstallAlreadyRunning,
+    InstallBlocked,
+    InstallCancelled,
+    Installer,
+)
 from .runs import (
     MAX_CPUS,
+    TERMINAL_STATUSES,
     RunConflict,
     RunFolderExists,
     RunManager,
     RunNotFound,
-    TERMINAL_STATUSES,
 )
 from .state import Settings, StateStore
 
@@ -50,6 +56,29 @@ class RunRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     cpus: int = 1
     name: str | None = None
+    # mount name -> key: the version this run mounts where the default is not
+    # what the user picked.
+    databases: dict[str, str] | None = None
+
+
+class DatabaseSelection(BaseModel):
+    key: str
+    vars: dict[str, str] = Field(default_factory=dict)
+
+
+class InstallRequest(BaseModel):
+    databases: list[DatabaseSelection] | None = None
+
+
+class DatabaseVarsRequest(BaseModel):
+    vars: dict[str, str] = Field(default_factory=dict)
+
+
+class DatabaseUpdateRequest(DatabaseVarsRequest):
+    # Ticked: install a new version and keep the current one. Cleared: re-run
+    # the install into the same version, replacing its shared bytes.
+    create_new: bool = True
+    version: str | None = None
 
 
 def create_app(
@@ -62,6 +91,7 @@ def create_app(
     installer: Installer,
     runs: RunManager,
     store: StateStore,
+    databases: DatabaseStore,
     environment_yml: str | None = None,
     file_types: FileTypes | None = None,
 ) -> FastAPI:
@@ -198,6 +228,12 @@ def create_app(
             },
             "settings": settings.model_dump(),
             "installing": state_future.result() == "installing",
+            "databases": {
+                "required_missing": databases.required_missing(),
+                # The window hides the Databases tab for a tool whose pack
+                # attaches none, so it needs the count before that tab loads.
+                "count": len(databases.views()),
+            },
         }
 
     @app.get("/api/environment", dependencies=[auth])
@@ -215,14 +251,97 @@ def create_app(
             name: metadata.model_dump() for name, metadata in file_types.allowed.items()
         }
 
+    # -- databases ---------------------------------------------------------
+
+    def _data_payload() -> dict[str, Any]:
+        return {
+            "databases": [view.model_dump() for view in databases.views()],
+            "required_missing": databases.required_missing(),
+        }
+
+    def _known_view(key: str) -> DatabaseView:
+        entry = next(
+            (view for view in databases.views() if view.key == key), None
+        )
+        if entry is None:
+            raise HTTPException(status_code=404, detail="Database not found")
+        return entry
+
+    def _install_database(key: str, values: dict[str, str]) -> DatabaseView:
+        try:
+            views = installer.install_databases([(key, values)], force=False)
+        except InstallAlreadyRunning as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except DatabaseError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return views[-1] if views else _known_view(key)
+
+    @app.get("/api/data", dependencies=[auth])
+    def read_databases() -> dict[str, Any]:
+        return _data_payload()
+
+    @app.post("/api/data/{key}/install", dependencies=[auth])
+    def install_database(
+        key: str, payload: DatabaseVarsRequest | None = None
+    ) -> dict[str, Any]:
+        _known_view(key)
+        values = (payload or DatabaseVarsRequest()).vars
+        return _install_database(key, values).model_dump()
+
+    @app.post("/api/data/{key}/update", dependencies=[auth])
+    def update_database(
+        key: str, payload: DatabaseUpdateRequest | None = None
+    ) -> dict[str, Any]:
+        _known_view(key)
+        options = payload or DatabaseUpdateRequest()
+        try:
+            view = installer.update_database(
+                key,
+                options.vars,
+                create_new=options.create_new,
+                version=options.version,
+            )
+        except InstallAlreadyRunning as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except InstallCancelled as exc:
+            raise HTTPException(
+                status_code=409, detail="Installation cancelled"
+            ) from exc
+        except DatabaseError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return view.model_dump()
+
+    @app.post("/api/data/{key}/default", dependencies=[auth])
+    def set_default_database(key: str) -> dict[str, Any]:
+        _known_view(key)
+        try:
+            return databases.promote(key).model_dump()
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=404, detail="Database not found"
+            ) from exc
+
+    @app.delete("/api/data/{key}", dependencies=[auth])
+    def uninstall_database(key: str) -> dict[str, Any]:
+        _known_view(key)
+        databases.uninstall(key)
+        return _data_payload()
+
     # -- install -----------------------------------------------------------
 
     @app.post("/api/install", dependencies=[auth])
-    def start_install() -> JSONResponse:
+    def start_install(payload: InstallRequest | None = None) -> JSONResponse:
+        selection = (
+            None
+            if payload is None or payload.databases is None
+            else [(item.key, item.vars) for item in payload.databases]
+        )
         try:
-            state = installer.start()
+            state = installer.start(selection)
         except InstallAlreadyRunning as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except DatabaseError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except InstallBlocked as exc:
             return JSONResponse(
                 status_code=409,
@@ -314,10 +433,28 @@ def create_app(
             raise HTTPException(
                 status_code=409, detail="The tool environment is not installed"
             )
+        if installer.state == "installing":
+            raise HTTPException(
+                status_code=409,
+                detail="An install is running; wait for it to finish.",
+            )
+        missing = databases.required_missing()
+        if missing:
+            raise HTTPException(
+                status_code=409,
+                detail="Required database not installed: " + ", ".join(missing),
+            )
         try:
-            record = runs.start(payload.params, payload.cpus, name=payload.name or "")
+            record = runs.start(
+                payload.params,
+                payload.cpus,
+                name=payload.name or "",
+                databases=payload.databases,
+            )
         except RunFolderExists as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except DatabaseError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return record.model_dump()

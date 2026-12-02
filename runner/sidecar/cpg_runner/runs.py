@@ -4,9 +4,12 @@ import os
 import shutil
 import threading
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from pydantic import BaseModel, Field
 
 from app.run_spec import (
     input_file_name,
@@ -15,9 +18,9 @@ from app.run_spec import (
     render_template,
 )
 from app.sandbox import conda_activation
-from pydantic import BaseModel, Field
 
 from .config import ToolConfig
+from .databases import DatabaseStore
 from .docker_args import build_run_args, run_container_name
 from .docker_cli import Docker
 from .events import EventChannel
@@ -59,6 +62,8 @@ class RunRecord(BaseModel):
     work_dir: str | None = None
     output_dir: str | None = None
     files: list[RunFile] = Field(default_factory=list)
+    # The databases this run mounted: mount name, version and container path.
+    data: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class RunNotFound(KeyError):
@@ -138,12 +143,14 @@ class RunManager:
         docker: Docker,
         store: StateStore,
         resources_dir: Path,
+        databases: DatabaseStore,
     ) -> None:
         self.tool = tool
         self.runner = runner
         self.docker = docker
         self.store = store
         self.resources_dir = Path(resources_dir)
+        self.databases = databases
         environment_yml = self.resources_dir / "environment.yml"
         self.environment_yml: Path | None = (
             environment_yml if environment_yml.is_file() else None
@@ -152,6 +159,9 @@ class RunManager:
         self._records: dict[str, RunRecord] = {}
         self._channels: dict[str, EventChannel] = {}
         self._file_paths: dict[str, dict[str, list[str]]] = {}
+        # The chosen database versions as (host directory, container path),
+        # fixed when the run starts so a later default change cannot swap them.
+        self._data_mounts: dict[str, list[tuple[str, str]]] = {}
         self._cancelled: set[str] = set()
         self._reported: set[str] = set()
         self._lock = threading.Lock()
@@ -174,8 +184,19 @@ class RunManager:
             self._records[record.id] = record
 
     def start(
-        self, submitted: dict[str, Any], cpus: int, *, name: str = ""
+        self,
+        submitted: dict[str, Any],
+        cpus: int,
+        *,
+        name: str = "",
+        databases: Mapping[str, str] | None = None,
     ) -> RunRecord:
+        missing = self.databases.required_missing()
+        if missing:
+            raise ValueError(
+                "Required database not installed: " + ", ".join(missing)
+            )
+        plan = self.databases.mount_plan(databases)
         file_paths: dict[str, list[str]] = {}
         for param in self.tool.params:
             if str(param["param_type"]) != "file":
@@ -198,12 +219,25 @@ class RunManager:
             param_files={name: list(paths) for name, paths in file_paths.items()},
             cpus=actual_cpus,
             created_at=_now(),
+            data=[
+                {
+                    "name": item.mount_name,
+                    "version_id": None,
+                    "version": item.version,
+                    "path": item.path,
+                    "content_sha256": None,
+                }
+                for item in plan
+            ],
         )
         channel = EventChannel()
         with self._lock:
             self._records[run_id] = record
             self._channels[run_id] = channel
             self._file_paths[run_id] = file_paths
+            self._data_mounts[run_id] = [
+                (str(item.host), item.path) for item in plan
+            ]
         self._persist(record)
         channel.publish({"type": "status", "status": "pending", "exit_code": None})
         thread = threading.Thread(target=self._execute, args=(run_id,), daemon=True)
@@ -274,6 +308,7 @@ class RunManager:
             work_dir=dirs["work"],
             tmp_dir=dirs["tmp"],
             input_files=[(str(path), name) for path, name in input_files],
+            data_mounts=self._data_mounts.get(run_id, []),
             image_tag=self.runner.runtime_image.tag,
             shell_command=f"set -euo pipefail; {command}",
             tool_id=self.tool.id if self.environment_yml is not None else None,
@@ -388,8 +423,24 @@ class RunManager:
                 encoding="utf-8",
             )
 
+    def _render_data(self, record: RunRecord) -> list[dict[str, str]]:
+        """The databases as the command template's ``database``/``databases``."""
+        return [
+            {
+                "name": str(entry["name"]),
+                "version": str(entry["version"]),
+                "path": str(entry["path"]),
+            }
+            for entry in record.data
+        ]
+
     def _render_command(self, record: RunRecord) -> str:
-        command = render_command(self.tool.command, record.params, record.cpus)
+        command = render_command(
+            self.tool.command,
+            record.params,
+            record.cpus,
+            self._render_data(record),
+        )
         if self.environment_yml is not None:
             command = f"{conda_activation(Path(f'/conda/{self.tool.id}'))} && {command}"
         return command
@@ -503,7 +554,12 @@ class RunManager:
             'cd "$(dirname "$0")"',
             'if [ -d env ]; then export PATH="$PWD/env/bin:$PATH"; fi',
             "",
-            render_command(self.tool.command, record.params, record.cpus),
+            render_command(
+                self.tool.command,
+                record.params,
+                record.cpus,
+                self._render_data(record),
+            ),
         ]
         return "\n".join(lines) + "\n"
 

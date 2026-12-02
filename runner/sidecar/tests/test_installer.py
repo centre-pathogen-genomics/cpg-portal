@@ -9,6 +9,7 @@ from support import (
     BlockingDocker,
     FakeDocker,
     FakeDoctor,
+    make_databases,
     make_runner,
     make_tool,
     wait_for,
@@ -31,7 +32,11 @@ def _installer(
         default_cpus=1,
     )
     installer = Installer(
-        resources=resources, docker=docker, doctor=FakeDoctor(), store=store
+        resources=resources,
+        docker=docker,
+        doctor=FakeDoctor(),
+        store=store,
+        databases=make_databases(tmp_path, tool_id=resources.tool.id),
     )
     return installer, docker, store
 
@@ -147,7 +152,11 @@ def test_cancelling_a_running_install_cleans_up(tmp_path):
         default_cpus=1,
     )
     installer = Installer(
-        resources=resources, docker=docker, doctor=FakeDoctor(), store=store
+        resources=resources,
+        docker=docker,
+        doctor=FakeDoctor(),
+        store=store,
+        databases=make_databases(tmp_path, tool_id=resources.tool.id),
     )
 
     installer.start()
@@ -198,7 +207,11 @@ def test_a_corrupt_package_cache_is_cleaned_and_retried(tmp_path):
         default_cpus=1,
     )
     installer = Installer(
-        resources=resources, docker=docker, doctor=FakeDoctor(), store=store
+        resources=resources,
+        docker=docker,
+        doctor=FakeDoctor(),
+        store=store,
+        databases=make_databases(tmp_path, tool_id=resources.tool.id),
     )
 
     installer.start()
@@ -227,7 +240,11 @@ def test_env_creation_is_serialized_across_tools(tmp_path):
             default_cpus=1,
         )
         return Installer(
-            resources=resources, docker=docker, doctor=FakeDoctor(), store=store
+            resources=resources,
+            docker=docker,
+            doctor=FakeDoctor(),
+            store=store,
+            databases=make_databases(tmp_path, tool_id=resources.tool.id),
         )
 
     first = build("tool-a", BlockingDocker())

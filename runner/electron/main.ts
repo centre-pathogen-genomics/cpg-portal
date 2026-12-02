@@ -79,6 +79,7 @@ type PackDocument = {
   tool?: ToolFile
   runner?: Record<string, unknown>
   environment_yml?: string | null
+  data?: unknown[]
   readme?: string
 }
 
@@ -397,6 +398,47 @@ function dataDir(toolId: string): string {
   return path.join(toolsRoot(), toolId, "data")
 }
 
+/** Installed database bytes, shared by every tool on this machine. */
+function databasesDir(): string {
+  return path.join(app.getPath("userData"), "databases")
+}
+
+/**
+ * Delete database artifacts no tool references any more. Best effort: a
+ * failure here must never block removing or replacing a tool, so it is
+ * logged and the caller carries on.
+ */
+async function collectDatabases(): Promise<void> {
+  const directory = databasesDir()
+  if (!fs.existsSync(path.join(directory, "refs"))) return
+  const { promise, resolve } = Promise.withResolvers<void>()
+  let stderr = ""
+  let child: ChildProcess
+  try {
+    child = spawn(sidecarBinaryPath(), ["--gc", "--databases-dir", directory], {
+      stdio: ["ignore", "ignore", "pipe"],
+    })
+  } catch (error) {
+    console.warn("Could not clean up database artifacts:", error)
+    return
+  }
+  child.stderr?.setEncoding("utf-8")
+  child.stderr?.on("data", (chunk: string) => {
+    stderr += chunk
+  })
+  child.on("error", (error) => {
+    console.warn("Could not clean up database artifacts:", error)
+    resolve()
+  })
+  child.on("exit", (code) => {
+    if (code !== 0) {
+      console.warn(`Database cleanup exited with ${code}: ${stderr.trim()}`)
+    }
+    resolve()
+  })
+  await promise
+}
+
 function readPack(file: string): {
   id: string
   name: string
@@ -422,6 +464,9 @@ function readPack(file: string): {
   const files: Record<string, string> = {
     "tool.json": JSON.stringify(document.tool, null, 2),
     "runner.json": JSON.stringify(document.runner, null, 2),
+    // Always written: a pack that carries no databases clears the previous
+    // ones, which is how a tool update drops a detached database.
+    "data.json": JSON.stringify(document.data ?? []),
   }
   if (document.environment_yml) {
     files["environment.yml"] = document.environment_yml
@@ -559,6 +604,10 @@ function replaceSameNameAndVersion(
       recursive: true,
       force: true,
     })
+    fs.rmSync(path.join(databasesDir(), "refs", `${candidate}.json`), {
+      force: true,
+    })
+    void collectDatabases()
   }
 }
 
@@ -924,6 +973,10 @@ async function removeToolVolumes(
 async function removeTool(toolId: string): Promise<void> {
   stopSidecar(toolId)
   fs.rmSync(path.join(toolsRoot(), toolId), { recursive: true, force: true })
+  fs.rmSync(path.join(databasesDir(), "refs", `${toolId}.json`), {
+    force: true,
+  })
+  await collectDatabases()
   // The pack/data deletion above does not touch docker: remove the tool's
   // conda volume (and, once the last tool is gone, the shared package cache).
   await removeToolVolumes(toolId, listTools().length)
@@ -1209,6 +1262,8 @@ function startSidecar(toolId: string): Promise<number> {
         app.getPath("documents"),
         "--resources-dir",
         resources,
+        "--databases-dir",
+        databasesDir(),
       ],
       {
         env: {

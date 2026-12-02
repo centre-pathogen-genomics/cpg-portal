@@ -12,6 +12,7 @@ import uvicorn
 
 from .api import create_app
 from .config import load_resources
+from .databases import DatabaseStore, gc_databases
 from .docker_cli import Docker
 from .doctor import Doctor
 from .installer import Installer
@@ -22,21 +23,48 @@ from .state import StateStore
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cpg-runner")
     parser.add_argument("--port", type=int, default=0)
-    parser.add_argument("--data-dir", required=True)
-    parser.add_argument("--documents-dir", required=True)
-    parser.add_argument("--resources-dir", required=True)
+    # Validated in main(), so --gc can run without a tool to serve.
+    parser.add_argument("--data-dir")
+    parser.add_argument("--documents-dir")
+    parser.add_argument("--resources-dir")
+    parser.add_argument("--databases-dir")
+    parser.add_argument(
+        "--gc",
+        action="store_true",
+        help="Collect the shared database artifacts no tool references, then exit",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.gc:
+        if not args.databases_dir:
+            print("--databases-dir is required with --gc", file=sys.stderr)
+            return 2
+        gc_databases(Path(args.databases_dir))
+        return 0
     token = os.environ.get("CPG_RUNNER_TOKEN")
     if not token:
         print("CPG_RUNNER_TOKEN is required", file=sys.stderr)
         return 2
+    for flag, value in (
+        ("--data-dir", args.data_dir),
+        ("--documents-dir", args.documents_dir),
+        ("--resources-dir", args.resources_dir),
+        ("--databases-dir", args.databases_dir),
+    ):
+        if not value:
+            print(f"{flag} is required", file=sys.stderr)
+            return 2
 
     resources_dir = Path(args.resources_dir)
     resources = load_resources(resources_dir)
+    databases = DatabaseStore(
+        databases_dir=Path(args.databases_dir),
+        tool_id=resources.tool.id,
+        pack_entries=resources.data,
+    )
     store = StateStore(
         Path(args.data_dir),
         tool_name=resources.tool.name,
@@ -53,7 +81,11 @@ def main(argv: list[str] | None = None) -> int:
     docker = Docker()
     doctor = Doctor()
     installer = Installer(
-        resources=resources, docker=docker, doctor=doctor, store=store
+        resources=resources,
+        docker=docker,
+        doctor=doctor,
+        store=store,
+        databases=databases,
     )
     runs = RunManager(
         tool=resources.tool,
@@ -61,6 +93,7 @@ def main(argv: list[str] | None = None) -> int:
         docker=docker,
         store=store,
         resources_dir=resources_dir,
+        databases=databases,
     )
     app = create_app(
         token=token,
@@ -71,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
         installer=installer,
         runs=runs,
         store=store,
+        databases=databases,
         environment_yml=(
             resources.environment_yml.read_text()
             if resources.environment_yml is not None

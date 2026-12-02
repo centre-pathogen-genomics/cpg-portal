@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 from fastapi import HTTPException
 from sqlmodel import Session, select
-from starlette.requests import Request
 
 from app import databases as database_service
 from app.api.routes.databases import (
@@ -25,7 +24,6 @@ from app.api.routes.databases import (
 from app.api.routes.tools import (
     attach_tool_database,
     detach_tool_database,
-    download_runner_pack,
     read_tool_databases,
     update_tool_database,
 )
@@ -508,25 +506,6 @@ def test_install_rejects_unknown_values(db: Session, monkeypatch) -> None:
         )
     assert exc_info.value.status_code == 400
     assert "NOT_DECLARED" in exc_info.value.detail
-
-
-def test_database_backed_tools_are_not_packed_for_the_runner(db: Session) -> None:
-    tool = _tool(db)
-    database = _database(db, f"db-{random_lower_string()}")
-    _attach(db, tool, database)
-
-    request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
-    with pytest.raises(HTTPException) as exc_info:
-        download_runner_pack(
-            request=request,
-            session=db,
-            current_user=_superuser(db),
-            tool_name=tool.name,
-            platform="mac-arm64",
-            version=None,
-        )
-    assert exc_info.value.status_code == 409
-    assert "reference data" in exc_info.value.detail
 
 
 def test_database_lists_the_tools_that_mount_it(db: Session) -> None:

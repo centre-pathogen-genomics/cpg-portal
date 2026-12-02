@@ -14,6 +14,12 @@ There is a central API that manages the tasks and a front-end that allows users 
 
 Read the [development.md](development.md) file for more information on how to set up your development environment.
 
+## Reference databases
+
+Read the [databases.md](databases.md) file for how portal tools attach
+reference databases and how the desktop runner installs, mounts and updates
+them.
+
 ## Deployment
 
 Read the [deployment.md](deployment.md) file for more information on how to deploy the CPG Portal.

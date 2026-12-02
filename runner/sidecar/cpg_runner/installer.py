@@ -1,29 +1,30 @@
 """Download the runtime image and build the tool's conda environment."""
 
-import contextlib
 import hashlib
-import os
 import threading
 import time
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
 
 from .config import Resources
+from .databases import DatabaseError, DatabaseStore, DatabaseView
 from .docker_args import (
     CONDA_PKGS_VOLUME,
     build_clean_args,
     build_env_create_args,
     build_post_install_args,
     conda_volume_name,
+    data_container_name,
     install_container_name,
 )
 from .docker_cli import Docker
 from .doctor import Doctor
 from .events import EventChannel
+from .filelock import exclusive_lock
 from .state import StateStore
 
 DOWNLOAD_CHUNK = 1024 * 256
@@ -55,6 +56,7 @@ class Installer:
         docker: Docker,
         doctor: Doctor,
         store: StateStore,
+        databases: DatabaseStore,
     ) -> None:
         self.resources = resources
         self.tool = resources.tool
@@ -62,6 +64,7 @@ class Installer:
         self.docker = docker
         self.doctor = doctor
         self.store = store
+        self.databases = databases
         self.channel = EventChannel()
         # Durable install log: every line the sidecar emits is appended here, so
         # a failed install can always be inspected after the dialog closes and
@@ -119,7 +122,19 @@ class Installer:
 
     # -- operations --------------------------------------------------------
 
-    def start(self) -> str:
+    def start(
+        self, databases: list[tuple[str, dict[str, str]]] | None = None
+    ) -> str:
+        """Install the tool; ``databases=None`` installs every required entry."""
+        selection = (
+            [(view.key, {}) for view in self.databases.views() if view.required]
+            if databases is None
+            else list(databases)
+        )
+        known = {view.key for view in self.databases.views()}
+        unknown = sorted(key for key, _ in selection if key not in known)
+        if unknown:
+            raise DatabaseError(f"Unknown databases: {', '.join(unknown)}")
         with self._lock:
             if self._installing:
                 raise InstallAlreadyRunning("Installation already running")
@@ -140,7 +155,9 @@ class Installer:
             pass
         self._log(f"Install log: {self.log_path}")
         self._publish_state("installing")
-        self._thread = threading.Thread(target=self._install, daemon=True)
+        self._thread = threading.Thread(
+            target=self._install, args=(selection,), daemon=True
+        )
         self._thread.start()
         return "installing"
 
@@ -171,6 +188,7 @@ class Installer:
             self._cancel.set()
         self._log("Cancelling installation…")
         self.docker.rm_force(install_container_name(self.tool.id))
+        self.docker.rm_force(data_container_name(self.tool.id))
         return "cancelling"
 
     def _check_cancelled(self) -> None:
@@ -182,6 +200,7 @@ class Installer:
         its marker and the downloaded image tar. The runtime image itself is
         shared and stays installed."""
         self.docker.rm_force(install_container_name(self.tool.id))
+        self.docker.rm_force(data_container_name(self.tool.id))
         self.docker.remove_volume(conda_volume_name(self.tool.id))
         self.store.environment_marker(self.tool.id).unlink(missing_ok=True)
         self._runtime_tar().unlink(missing_ok=True)
@@ -197,10 +216,12 @@ class Installer:
     def _runtime_tar(self) -> Path:
         return self.store.runtime_dir / f"{self.runner.docker_arch}.tar"
 
-    def _install(self) -> None:
+    def _install(self, selection: list[tuple[str, dict[str, str]]]) -> None:
         try:
             self._install_image()
             self._install_environment()
+            self._check_cancelled()
+            self._install_databases(selection)
             self._check_cancelled()
         except InstallCancelled:
             self._finish_cancelled()
@@ -221,6 +242,163 @@ class Installer:
         with self._lock:
             self._installing = False
         self._publish_state("installed")
+
+    def _install_databases(
+        self, selection: list[tuple[str, dict[str, str]]]
+    ) -> None:
+        """Install the selected databases; a failure does not fail the tool.
+
+        The tool's own environment is usable without its optional data, and a
+        required one that failed is visible in the Databases panel, so the
+        loop carries on and names what failed.
+        """
+        if not selection:
+            return
+        labels = {
+            view.key: f"{view.database.name} v{view.version}"
+            for view in self.databases.views()
+        }
+        failed = False
+        for key, values in selection:
+            self._check_cancelled()
+            try:
+                self.databases.install(
+                    key,
+                    values,
+                    force=False,
+                    docker=self.docker,
+                    image_tag=self.runner.runtime_image.tag,
+                    log=self._log,
+                    cancelled=self._check_cancelled,
+                )
+            except Exception as exc:  # noqa: BLE001 - reported, loop continues
+                self._log(f"Database {labels.get(key, key)} failed: {exc}")
+                failed = True
+            # install() turns a cancel into a failure; this restores it.
+            self._check_cancelled()
+        if failed:
+            self._log(
+                "Some databases failed to install; retry them from the Databases panel."
+            )
+
+    def install_databases(
+        self,
+        selection: list[tuple[str, dict[str, str]]],
+        *,
+        force: bool,
+    ) -> list[DatabaseView]:
+        """Install databases from the Databases panel."""
+        known = {view.key for view in self.databases.views()}
+        unknown = sorted(key for key, _ in selection if key not in known)
+        if unknown:
+            raise DatabaseError(f"Unknown databases: {', '.join(unknown)}")
+
+        def action() -> list[DatabaseView]:
+            views: list[DatabaseView] = []
+            for key, values in selection:
+                self._check_cancelled()
+                views.append(
+                    self.databases.install(
+                        key,
+                        values,
+                        force=force,
+                        docker=self.docker,
+                        image_tag=self.runner.runtime_image.tag,
+                        log=self._log,
+                        cancelled=self._check_cancelled,
+                    )
+                )
+            return views
+
+        return self._database_action(action)
+
+    def update_database(
+        self,
+        key: str,
+        values: dict[str, str],
+        *,
+        create_new: bool,
+        version: str | None = None,
+    ) -> DatabaseView:
+        """Create a new version, or re-install over the current one."""
+        view = next(
+            (view for view in self.databases.views() if view.key == key), None
+        )
+        if view is None:
+            raise DatabaseError(f"Unknown databases: {key}")
+
+        def action() -> list[DatabaseView]:
+            # A rolling database has no upstream version to replace: every
+            # install becomes a new dated version, keeping the old one.
+            if create_new or view.database.versioning != "pinned":
+                return [
+                    self.databases.install_new_version(
+                        key,
+                        values,
+                        version=version,
+                        docker=self.docker,
+                        image_tag=self.runner.runtime_image.tag,
+                        log=self._log,
+                        cancelled=self._check_cancelled,
+                    )
+                ]
+            return [
+                self.databases.install(
+                    key,
+                    values,
+                    force=True,
+                    docker=self.docker,
+                    image_tag=self.runner.runtime_image.tag,
+                    log=self._log,
+                    cancelled=self._check_cancelled,
+                )
+            ]
+
+        views = self._database_action(action)
+        if not views:
+            raise InstallCancelled()
+        return views[-1]
+
+    def _database_action(
+        self, action: Callable[[], list[DatabaseView]]
+    ) -> list[DatabaseView]:
+        """Run a database action on the install log channel.
+
+        Shares the channel with the tool install, so `/api/install/logs` shows
+        the progress of a per-database install too.
+        """
+        with self._lock:
+            if self._installing:
+                raise InstallAlreadyRunning("Installation already running")
+            self._installing = True
+            self._failure = None
+            self._cancel.clear()
+            self._recent.clear()
+            self.channel.reset()
+        try:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            self.log_path.write_text("", encoding="utf-8")
+        except OSError:
+            pass
+        self._log(f"Install log: {self.log_path}")
+        self._publish_state("installing")
+        views: list[DatabaseView] = []
+        cancelled = False
+        try:
+            views = action()
+        except InstallCancelled:
+            # A database-only install must not tear down the tool's
+            # environment, which a cancelled tool install cleans up.
+            cancelled = True
+        finally:
+            with self._lock:
+                self._installing = False
+        if cancelled:
+            self._log("Installation cancelled.")
+            self._publish_state(self.state)
+            return views
+        self._publish_state("installed")
+        return views
 
     def _install_image(self) -> None:
         tag = self.runner.runtime_image.tag
@@ -263,55 +441,6 @@ class Installer:
         if returncode != 0:
             raise RuntimeError("Runtime image could not be loaded")
 
-    @contextlib.contextmanager
-    def _cache_lock(self) -> Iterator[None]:
-        """Serialize env creation across tools sharing the package cache.
-
-        Each tool runs in its own sidecar process but they all mount the same
-        ``cpg-runner-conda-pkgs`` volume, and libmamba's cache is not safe for
-        concurrent writers. The lock lives in the shared tools directory and is
-        released by the OS if the process dies, so it cannot go stale.
-        """
-        path = self.store.data_dir.parent.parent / ".install-cache.lock"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        handle = open(path, "a+b")
-        if os.name == "nt":
-            import msvcrt
-
-            handle.seek(0, os.SEEK_END)
-            if handle.tell() == 0:
-                handle.write(b"\0")
-                handle.flush()
-        else:
-            import fcntl
-        waiting = False
-        try:
-            while True:
-                try:
-                    if os.name == "nt":
-                        handle.seek(0)
-                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                    else:
-                        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except OSError:
-                    if not waiting:
-                        self._log("Waiting for another tool's install to finish…")
-                        waiting = True
-                    self._check_cancelled()
-                    time.sleep(0.2)
-            yield
-        finally:
-            try:
-                if os.name == "nt":
-                    handle.seek(0)
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
-            handle.close()
-
     def _install_environment(self) -> None:
         if not self.needs_environment:
             return
@@ -329,7 +458,16 @@ class Installer:
             image_tag=self.runner.runtime_image.tag,
             environment_yml=environment_yml,
         )
-        with self._cache_lock():
+        # Serialize env creation across tools sharing the package cache: each
+        # tool runs in its own sidecar process but they all mount the same
+        # ``cpg-runner-conda-pkgs`` volume, and libmamba's cache is not safe for
+        # concurrent writers. The OS releases the lock if the process dies.
+        with exclusive_lock(
+            self.store.data_dir.parent.parent / ".install-cache.lock",
+            on_wait=lambda: self._log(
+                "Waiting for another tool's install to finish…"
+            ),
+        ):
             returncode = self._run_with_progress(
                 args, "Still installing the environment"
             )

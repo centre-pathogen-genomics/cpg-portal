@@ -5,6 +5,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator
 
+from .databases import PackDatabase
+
 
 class ToolConfig(BaseModel):
     id: str
@@ -61,6 +63,9 @@ class Resources(BaseModel):
     tool: ToolConfig
     runner: RunnerConfig
     environment_yml: Path | None = None
+    # The databases the pack attached; a pack from before this feature has no
+    # data.json and so carries none.
+    data: list[PackDatabase] = Field(default_factory=list)
 
     @property
     def needs_environment(self) -> bool:
@@ -83,10 +88,32 @@ def load_runner(resources_dir: Path) -> RunnerConfig:
     return RunnerConfig.model_validate(_read_json(resources_dir / "runner.json"))
 
 
+def load_data(resources_dir: Path) -> list[PackDatabase]:
+    path = resources_dir / "data.json"
+    if not path.is_file():
+        return []
+    try:
+        payload = _read_json(path)
+    except (OSError, ValueError):
+        return []
+    if not isinstance(payload, list):
+        return []
+    entries: list[PackDatabase] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        try:
+            entries.append(PackDatabase.model_validate(item))
+        except ValueError:
+            continue
+    return entries
+
+
 def load_resources(resources_dir: Path) -> Resources:
     environment_yml = resources_dir / "environment.yml"
     return Resources(
         tool=load_tool(resources_dir),
         runner=load_runner(resources_dir),
         environment_yml=environment_yml if environment_yml.is_file() else None,
+        data=load_data(resources_dir),
     )

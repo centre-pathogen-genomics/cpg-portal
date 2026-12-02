@@ -677,6 +677,61 @@ def _pack_tool_config(tool: ToolPublic) -> dict[str, Any]:
     }
 
 
+def _pack_data(session: Session, tool: ToolPublic) -> list[dict[str, Any]]:
+    """The reference databases the tool mounts, as definitions.
+
+    A pack carries what to install, never the bytes: the app resolves and
+    installs the database itself, exactly like the portal would.
+    """
+    entries: list[dict[str, Any]] = []
+    for row in _tool_databases_public(session, tool.id, include_definition=True):
+        if row.database is None:
+            continue
+        versions = [
+            {
+                "version": version.version,
+                "install_command": version.install_command,
+                "install_vars": [
+                    var.model_dump(mode="json") for var in version.install_vars or []
+                ],
+                "size_bytes": version.size_bytes,
+            }
+            for version in row.versions
+        ]
+        default_version = row.default_version
+        if default_version is None and row.resolved_version_id is not None:
+            default_version = next(
+                (
+                    version.version
+                    for version in row.versions
+                    if version.id == row.resolved_version_id
+                ),
+                None,
+            )
+        if default_version is None and row.versions:
+            default_version = row.versions[0].version
+        entries.append(
+            {
+                "mount_name": row.name,
+                "required": row.required,
+                "default_version": default_version,
+                "database": {
+                    "name": row.database.name,
+                    "description": row.database.description,
+                    "versioning": str(row.database.versioning),
+                    "install_command": row.database.install_command,
+                    "size_bytes": row.database.size_bytes,
+                    "install_vars": [
+                        var.model_dump(mode="json")
+                        for var in row.database.install_vars or []
+                    ],
+                },
+                "versions": versions,
+            }
+        )
+    return entries
+
+
 def _pack_environment(tool: ToolPublic) -> str | None:
     """The conda environment of the tool, as `environment.yml`."""
     if tool.conda_env is None:
@@ -721,15 +776,6 @@ def download_runner_pack(
     # Anonymous lookups hand back the row, signed-in ones a validated model.
     if not isinstance(tool, ToolPublic):
         tool = ToolPublic.model_validate(tool)
-    if session.exec(
-        select(ToolDatabase).where(ToolDatabase.tool_id == tool.id)
-    ).first():
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "This tool needs reference data, which the runner does not support yet"
-            ),
-        )
     docker_arch = PLATFORM_IMAGE_ARCH[platform]
     runtime_sha = (
         Path(settings.RUNNER_ARTIFACTS_PATH) / "runtime" / f"{docker_arch}.tar.sha256"
@@ -758,6 +804,7 @@ def download_runner_pack(
             "network": str(tool.network),
         },
         "environment_yml": _pack_environment(tool),
+        "data": _pack_data(session, tool),
         "readme": PACK_README_TEMPLATE.format(
             name=tool.name, version=tool.version or ""
         ),

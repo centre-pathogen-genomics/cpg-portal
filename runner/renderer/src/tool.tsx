@@ -36,15 +36,22 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ApiError, api, errorMessage } from "./api";
+import { DatabasesPanel } from "./components/DatabasesPanel";
 import { DockerSetupDialog } from "./components/DockerSetupDialog";
 import { InstallDialog } from "./components/InstallDialog";
 import { LocalFilePicker } from "./components/LocalFilePicker";
+import {
+  RunDatabaseSelect,
+  type RunDatabaseGroup,
+} from "./components/RunDatabaseSelect";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { ToolHeading } from "./components/ToolHeading";
 import { placeholderImage, useToolImages } from "./components/ToolImage";
 import { ToolSidebar } from "./components/ToolSidebar";
 import {
   currentInstallState,
+  type DatabasesPayload,
+  type DatabaseView,
   type DoctorReport,
   type FileTypesMap,
   type RunRecord,
@@ -79,6 +86,27 @@ type ToolPageSnapshot = {
  */
 const toolPageCache = new Map<string, ToolPageSnapshot>();
 
+/**
+ * The mounts a run may choose a version for: installed versions only, and
+ * only where there is more than one. A single installed version is mounted
+ * automatically and an empty mount is simply not mounted.
+ */
+function runDataGroups(databases: DatabaseView[]): RunDatabaseGroup[] {
+  const grouped = new Map<string, RunDatabaseGroup>();
+  for (const view of databases) {
+    if (view.status !== "installed") continue;
+    const key = `${view.mount_name}\u0000${view.database.name}`;
+    const group = grouped.get(key) ?? {
+      mount: view.mount_name,
+      name: view.database.name,
+      versions: [],
+    };
+    group.versions.push(view);
+    grouped.set(key, group);
+  }
+  return [...grouped.values()].filter((group) => group.versions.length > 1);
+}
+
 const ASIDE_WIDTH_KEY = "cpg-runner.aside-width";
 const ASIDE_MIN = 320;
 const ASIDE_MAX = 640;
@@ -106,6 +134,11 @@ export function ToolPage({ toolId }: { toolId: string }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [fileTypes, setFileTypes] = useState<FileTypesMap>({});
   const [environment, setEnvironment] = useState<string | null>(null);
+  const [databaseOptions, setDatabaseOptions] = useState<DatabaseView[]>([]);
+  // Mount name -> key, only where the user overrode the default.
+  const [dataSelection, setDataSelection] = useState<Record<string, string>>(
+    {},
+  );
   const [forcedDoctor, setForcedDoctor] = useState<DoctorReport | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Why this tool's files cannot be read, when the app could not parse them.
@@ -169,17 +202,29 @@ export function ToolPage({ toolId }: { toolId: string }) {
     return next;
   }, []);
 
+  const refreshDatabases = useCallback(async () => {
+    const payload = await api.get<DatabasesPayload>("/data");
+    setDatabaseOptions(payload.databases);
+  }, []);
+
   const loadAll = useCallback(async () => {
     const seq = ++loadSeq.current;
     try {
-      const [toolPayload, statusPayload, settingsPayload, types, envPayload] =
-        await Promise.all([
-          api.get<ToolPayload>("/tool"),
-          api.get<StatusPayload>("/status"),
-          api.get<Settings>("/settings"),
-          api.get<FileTypesMap>("/file-types"),
-          api.get<{ yml: string | null }>("/environment"),
-        ]);
+      const [
+        toolPayload,
+        statusPayload,
+        settingsPayload,
+        types,
+        envPayload,
+        databasesPayload,
+      ] = await Promise.all([
+        api.get<ToolPayload>("/tool"),
+        api.get<StatusPayload>("/status"),
+        api.get<Settings>("/settings"),
+        api.get<FileTypesMap>("/file-types"),
+        api.get<{ yml: string | null }>("/environment"),
+        api.get<DatabasesPayload>("/data"),
+      ]);
       if (seq !== loadSeq.current) return;
       const loadedTool = unwrapTool(toolPayload);
       toolPageCache.set(pendingTool.current, {
@@ -194,6 +239,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
       setSettings(settingsPayload);
       setFileTypes(types);
       setEnvironment(envPayload.yml);
+      setDatabaseOptions(databasesPayload.databases);
       setLoadError(null);
     } catch (error) {
       if (seq !== loadSeq.current) return;
@@ -290,6 +336,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
       .finally(() => setRerunChecked(true));
   }, []);
 
+  const runGroups = runDataGroups(databaseOptions);
   const effectiveDoctor = forcedDoctor ?? status?.doctor ?? null;
   const doctorReady = effectiveDoctor?.ready === true;
   const installState = status ? currentInstallState(status) : null;
@@ -308,7 +355,12 @@ export function ToolPage({ toolId }: { toolId: string }) {
     return () => clearInterval(interval);
   }, [shouldPoll, refreshStatus]);
 
-  const canRun = !!settings && doctorReady && installState === "installed";
+  const canRun =
+    !!settings &&
+    doctorReady &&
+    installState === "installed" &&
+    !status?.installing &&
+    (status?.databases.required_missing.length ?? 0) === 0;
   const needsInstall = !!status && doctorReady && installState !== "installed";
 
   const blockedReason = !doctorReady
@@ -340,11 +392,19 @@ export function ToolPage({ toolId }: { toolId: string }) {
     params: Record<string, unknown>;
     cpus: number;
   }) {
+    const databases: Record<string, string> = {};
+    for (const group of runGroups) {
+      const key = dataSelection[group.mount];
+      if (key && group.versions.some((view) => view.key === key)) {
+        databases[group.mount] = key;
+      }
+    }
     try {
       const record = await api.post<RunRecord>("/runs", {
         params,
         cpus,
         name: runName.trim() || undefined,
+        databases: Object.keys(databases).length ? databases : undefined,
       });
       void navigate({
         to: "/t/$toolId/run/$runId",
@@ -531,6 +591,18 @@ export function ToolPage({ toolId }: { toolId: string }) {
         localCpus
         onSubmit={submitLocally}
         mapError={fieldError}
+        dataFields={
+          runGroups.length > 0 ? (
+            <RunDatabaseSelect
+              groups={runGroups}
+              selection={dataSelection}
+              disabled={!doctorReady}
+              onChange={(mount, key) =>
+                setDataSelection((current) => ({ ...current, [mount]: key }))
+              }
+            />
+          ) : undefined
+        }
         initialValues={rerunValues}
         initialValuesReady={rerunChecked}
         initialThreads={rerunRun?.cpus ?? null}
@@ -677,6 +749,20 @@ export function ToolPage({ toolId }: { toolId: string }) {
                     tool={tool}
                     environment={environment}
                     onOpenExternal={(url) => void openExternal(url)}
+                    databases={
+                      // A tool whose pack attaches no databases has nothing to
+                      // show, so it keeps the three-tab layout. An older
+                      // sidecar reports no count: keep the tab then.
+                      status.databases.count === 0 ? undefined : (
+                        <DatabasesPanel
+                          status={status}
+                          onChanged={() => {
+                            void refreshStatus();
+                            void refreshDatabases();
+                          }}
+                        />
+                      )
+                    }
                     configure={
                       <>
                         <h2 className="mb-4 text-2xl font-semibold">
@@ -750,6 +836,12 @@ export function ToolPage({ toolId }: { toolId: string }) {
                 </div>
               </div>
               <div className="bg-background shrink-0 border-t px-6 py-3">
+                {status.databases.required_missing.length > 0 && (
+                  <p className="text-destructive mb-2 text-sm">
+                    Install the required database(s):{" "}
+                    {status.databases.required_missing.join(", ")}
+                  </p>
+                )}
                 {blockedReason && !doctorReady && (
                   <p className="text-muted-foreground mb-2 text-sm">
                     {blockedReason}

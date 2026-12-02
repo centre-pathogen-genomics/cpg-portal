@@ -6,7 +6,14 @@ import pytest
 
 from cpg_runner.runs import RunFolderExists, RunManager, TERMINAL_STATUSES
 from cpg_runner.state import StateStore
-from support import BlockingDocker, WritingDocker, make_runner, make_tool, wait_for
+from support import (
+    BlockingDocker,
+    WritingDocker,
+    make_databases,
+    make_runner,
+    make_tool,
+    wait_for,
+)
 
 
 def _store(tmp_path, tool):
@@ -28,6 +35,7 @@ def _manager(tmp_path, tool, docker):
         docker=docker,
         store=_store(tmp_path, tool),
         resources_dir=tmp_path / "resources",
+        databases=make_databases(tmp_path, tool_id=tool.id),
     )
 
 
@@ -284,6 +292,7 @@ def test_outputs_come_with_their_provenance(tmp_path):
         docker=WritingDocker(),
         store=_store(tmp_path, tool),
         resources_dir=resources,
+        databases=make_databases(tmp_path, tool_id=tool.id),
     )
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)

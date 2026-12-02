@@ -130,6 +130,52 @@ export type StatusPayload = {
   env: { needed: boolean; installed: boolean }
   settings: Settings
   installing: boolean
+  // `count` is absent on a sidecar older than the field; the window then keeps
+  // the tab rather than hiding a tool's databases.
+  databases: { required_missing: string[]; count?: number }
+}
+
+export type InstallVarSpec = {
+  name: string
+  description: string | null
+  secret: boolean
+  required: boolean
+  default: string | null
+  default_set: boolean
+}
+
+/** A database's build template, as the tool's pack carries it. */
+export type DatabaseDefinition = {
+  name: string
+  description: string | null
+  versioning: "rolling" | "pinned"
+  install_command: string
+  size_bytes: number | null
+  install_vars: InstallVarSpec[]
+}
+
+/** One version this machine may mount, as the sidecar reports it. */
+export type DatabaseView = {
+  /** `name@version`: the identity of the shared artifact. */
+  key: string
+  mount_name: string
+  required: boolean
+  is_default: boolean
+  local: boolean
+  database: DatabaseDefinition
+  version: string
+  install_command: string
+  install_vars: InstallVarSpec[]
+  size_bytes: number | null
+  status: "installed" | "installing" | "uninstalled" | "failed"
+  installed_at: string | null
+  installed_size_bytes: number | null
+  error: string | null
+}
+
+export type DatabasesPayload = {
+  databases: DatabaseView[]
+  required_missing: string[]
 }
 
 export function currentInstallState(status: StatusPayload): InstallState {
@@ -171,6 +217,14 @@ export type RunRecord = {
   created_at?: string | null
   started_at?: string | null
   finished_at?: string | null
+  /** The databases this run mounted, by mount name and container path. */
+  data?: {
+    name: string
+    version_id: string | null
+    version: string
+    path: string
+    content_sha256: string | null
+  }[]
 }
 
 export function isRunActive(status: RunStatus | undefined): boolean {
@@ -200,6 +254,13 @@ export function toRunPublic(
     command: run.command ?? null,
     conda_env_pinned: environmentYml,
     metrics: null,
+    data: (run.data ?? []).map((entry) => ({
+      name: entry.name,
+      version_id: entry.version_id ?? "",
+      version: entry.version,
+      path: entry.path,
+      content_sha256: entry.content_sha256,
+    })),
     files: [],
     tool: {
       id: tool.id,

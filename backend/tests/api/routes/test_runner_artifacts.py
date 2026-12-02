@@ -1,3 +1,4 @@
+import json
 import uuid
 from pathlib import Path
 
@@ -6,7 +7,16 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.core.config import settings
-from app.models import Tool, ToolNetwork, ToolStatus
+from app.models import (
+    Database,
+    DatabaseVersion,
+    InstallVar,
+    Tool,
+    ToolDatabase,
+    ToolNetwork,
+    ToolStatus,
+    Versioning,
+)
 
 ARCH = "linux-arm64"
 SHA = "a" * 64
@@ -131,9 +141,7 @@ def test_app_latest_reports_version_and_build(
     assert body["version"] == "1.0.0"
     build = client.head("/api/v1/runner/app/mac-arm64").headers["etag"].strip('"')
     assert body["build"] == build
-    assert body["url"] == (
-        f"http://testserver/api/v1/runner/app/mac-arm64?v={build}"
-    )
+    assert body["url"] == (f"http://testserver/api/v1/runner/app/mac-arm64?v={build}")
     assert body["previous"] is None
 
 
@@ -197,7 +205,9 @@ def test_previous_app_is_served(client: TestClient, _artifacts: Path) -> None:
 
     assert response.status_code == 200
     assert response.content == APP_BYTES
-    assert "cpg-runner-mac-arm64-previous.zip" in response.headers["content-disposition"]
+    assert (
+        "cpg-runner-mac-arm64-previous.zip" in response.headers["content-disposition"]
+    )
 
 
 def test_app_latest_unknown_platform_is_404(
@@ -237,8 +247,11 @@ def test_pack_holds_configuration_only(
         "tool",
         "runner",
         "environment_yml",
+        "data",
         "readme",
     }
+    # A tool without attachments carries an empty data list.
+    assert pack["data"] == []
     tool_config = pack["tool"]
     runner_config = pack["runner"]
     environment = pack["environment_yml"]
@@ -271,6 +284,104 @@ def test_pack_holds_configuration_only(
 
     assert "python=3.11" in environment
     assert "CPG Runner pack" in readme
+
+
+def test_pack_carries_reference_data_definitions(
+    client: TestClient,
+    db: Session,
+    superuser_token_headers: dict[str, str],
+    _artifacts: Path,
+) -> None:
+    """A pack says which databases to install, never where the bytes live."""
+    tool = _create_tool(db=db, name=_tool_name("packdb"), conda_env=None)
+    secret = InstallVar(name="TOKEN", secret=True, default="hunter2").model_dump()
+    database = Database(
+        name=_tool_name("refdb"),
+        description="Reference genomes",
+        install_command="fetch-db {{ dest }}",
+        size_bytes=1024,
+        install_vars=[secret],
+        versioning=Versioning.pinned,
+    )
+    db.add(database)
+    db.commit()
+    db.refresh(database)
+    version = DatabaseVersion(
+        database_id=database.id,
+        version="2024-01",
+        install_command="fetch-db --snapshot 2024-01 {{ dest }}",
+        size_bytes=2048,
+        install_vars=[secret],
+        path="/srv/data/secret.tar",
+        content_sha256="b" * 64,
+    )
+    db.add(version)
+    db.commit()
+    db.refresh(version)
+    db.add(
+        ToolDatabase(
+            tool_id=tool.id,
+            name="refs",
+            database_id=database.id,
+            required=True,
+            default_version_id=version.id,
+        )
+    )
+    db.commit()
+
+    response = _pack(client, headers=superuser_token_headers, name=tool.name)
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert len(data) == 1
+    (entry,) = data
+    assert set(entry) == {
+        "mount_name",
+        "required",
+        "default_version",
+        "database",
+        "versions",
+    }
+    assert entry["mount_name"] == "refs"
+    assert entry["required"] is True
+    assert entry["default_version"] == "2024-01"
+
+    database_config = entry["database"]
+    assert set(database_config) == {
+        "name",
+        "description",
+        "versioning",
+        "install_command",
+        "size_bytes",
+        "install_vars",
+    }
+    assert database_config["name"] == database.name
+    assert database_config["description"] == "Reference genomes"
+    assert database_config["versioning"] == "pinned"
+    assert database_config["install_command"] == "fetch-db {{ dest }}"
+    assert database_config["size_bytes"] == 1024
+    # A secret default is never sent, only that one exists.
+    assert database_config["install_vars"][0]["default"] is None
+    assert database_config["install_vars"][0]["default_set"] is True
+
+    (version_config,) = entry["versions"]
+    assert set(version_config) == {
+        "version",
+        "install_command",
+        "install_vars",
+        "size_bytes",
+    }
+    assert version_config["version"] == "2024-01"
+    assert version_config["install_command"] == (
+        "fetch-db --snapshot 2024-01 {{ dest }}"
+    )
+    assert version_config["size_bytes"] == 2048
+
+    serialized = json.dumps(data)
+    assert "path" not in serialized
+    assert "content_sha256" not in serialized
+    assert "/srv/data/secret.tar" not in serialized
+    assert "hunter2" not in serialized
 
 
 def test_pack_carries_the_tools_network_choice(

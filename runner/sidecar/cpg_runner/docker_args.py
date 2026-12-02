@@ -21,6 +21,13 @@ def install_container_name(tool_id: str) -> str:
     return f"cpg-runner-install-{tool_id}"
 
 
+DATA_CONTAINER_PREFIX = "cpg-runner-data-"
+
+
+def data_container_name(tool_id: str) -> str:
+    return f"{DATA_CONTAINER_PREFIX}{tool_id}"
+
+
 def build_run_args(
     *,
     docker_bin: str,
@@ -33,12 +40,14 @@ def build_run_args(
     shell_command: str,
     tool_id: str | None = None,
     input_files: Sequence[tuple[str, str]] = (),
+    data_mounts: Sequence[tuple[str | Path, str]] = (),
 ) -> list[str]:
     """The argv for one run.
 
     ``input_files`` are the chosen files as (host path, name the tool sees),
     each mounted read-only under that name in the work directory: the file
-    the user picked, never a copy of it.
+    the user picked, never a copy of it. ``data_mounts`` are the installed
+    databases as (host directory, container path), also read-only.
     """
     args = [
         docker_bin,
@@ -59,6 +68,11 @@ def build_run_args(
         args += [
             "--mount",
             f"type=bind,source={source},target=/work/{name},readonly",
+        ]
+    for host, target in data_mounts:
+        args += [
+            "--mount",
+            f"type=bind,source={host},target={target},readonly",
         ]
     if tool_id is not None:
         args += [
@@ -141,6 +155,44 @@ def build_post_install_args(
         command,
     ]
     return args, command
+
+
+def build_data_install_args(
+    *,
+    docker_bin: str,
+    tool_id: str,
+    image_tag: str,
+    artifact_dir: Path,
+    config_dir: Path,
+    env_file: Path,
+    install_command: str,
+) -> list[str]:
+    """The argv that runs one database version's install into a staging tree.
+
+    Database installs always get network access: they download data, and they
+    are not the tool's own runs, so the per-run network setting does not apply.
+    """
+    return [
+        docker_bin,
+        "run",
+        "--rm",
+        "--name",
+        data_container_name(tool_id),
+        "--network",
+        "bridge",
+        "--mount",
+        f"type=bind,source={artifact_dir},target=/data",
+        "--mount",
+        f"type=bind,source={config_dir},target=/config",
+        "--env-file",
+        str(env_file),
+        "--workdir",
+        "/data",
+        image_tag,
+        "/bin/bash",
+        "-lc",
+        install_command,
+    ]
 
 
 def build_clean_args(*, docker_bin: str, image_tag: str) -> list[str]:

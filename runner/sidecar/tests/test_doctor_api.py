@@ -9,6 +9,7 @@ from support import (
     FakeDocker,
     FakeInstaller,
     FakeRunManager,
+    make_databases,
     make_runner,
     make_tool,
 )
@@ -37,6 +38,7 @@ def _client(tmp_path, *, installer=None):
         installer=installer,
         runs=FakeRunManager(),
         store=store,
+        databases=make_databases(tmp_path),
     )
     return TestClient(app), doctor
 
