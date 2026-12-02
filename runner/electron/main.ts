@@ -243,6 +243,28 @@ function sidecarPython(tree: string): string {
     : path.join(tree, "python", "bin", "python3")
 }
 
+// Every run of the sidecar starts through the same interpreter flags: isolated
+// mode (no PYTHONPATH, no user site-packages), and a bytecode cache in the
+// app's data directory — writing into the signed bundle would break its seal.
+// Returns null when this build has no sidecar tree.
+function sidecarCommand(
+  args: string[],
+): { program: string; args: string[] } | null {
+  const program = sidecarPython(sidecarTree())
+  if (!fs.existsSync(program)) return null
+  return {
+    program,
+    args: [
+      "-I",
+      "-X",
+      `pycache_prefix=${path.join(app.getPath("userData"), "pycache")}`,
+      "-m",
+      "cpg_runner",
+      ...args,
+    ],
+  }
+}
+
 function portalBase(): string {
   return portalUrl.replace(/\/+$/, "")
 }
@@ -426,10 +448,12 @@ async function collectDatabases(): Promise<void> {
   const directory = databasesDir()
   if (!fs.existsSync(path.join(directory, "refs"))) return
   const { promise, resolve } = Promise.withResolvers<void>()
+  const command = sidecarCommand(["--gc", "--databases-dir", directory])
+  if (command === null) return
   let stderr = ""
   let child: ChildProcess
   try {
-    child = spawn(sidecarBinaryPath(), ["--gc", "--databases-dir", directory], {
+    child = spawn(command.program, command.args, {
       stdio: ["ignore", "ignore", "pipe"],
     })
   } catch (error) {
@@ -1263,47 +1287,38 @@ function startSidecar(toolId: string): Promise<number> {
   }
   void ensureToolImage(toolId)
 
-  const tree = sidecarTree()
-  const python = sidecarPython(tree)
-  if (!fs.existsSync(python)) {
+  const command = sidecarCommand([
+    "--port",
+    "0",
+    "--data-dir",
+    dataDir(toolId),
+    "--documents-dir",
+    app.getPath("documents"),
+    "--resources-dir",
+    resources,
+    "--databases-dir",
+    databasesDir(),
+  ])
+  if (command === null) {
     // A build without its sidecar must say so, not fail with ENOENT later.
-    reject(new Error(`The runner service is missing from this build: ${python}`))
+    reject(
+      new Error(
+        `The runner service is missing from this build: ${sidecarPython(sidecarTree())}`,
+      ),
+    )
     return promise
   }
 
   let child: ChildProcess
   try {
-    child = spawn(
-      python,
-      [
-        // Isolated mode: no PYTHONPATH, no user site-packages, so only the
-        // tree's own code can run. The bytecode cache lives in the app's data
-        // directory: writing into the signed bundle would break its seal.
-        "-I",
-        "-X",
-        `pycache_prefix=${path.join(app.getPath("userData"), "pycache")}`,
-        "-m",
-        "cpg_runner",
-        "--port",
-        "0",
-        "--data-dir",
-        dataDir(toolId),
-        "--documents-dir",
-        app.getPath("documents"),
-        "--resources-dir",
-        resources,
-        "--databases-dir",
-        databasesDir(),
-      ],
-      {
-        env: {
-          ...process.env,
-          CPG_RUNNER_TOKEN: token,
-          DOCKER_BIN: process.env.DOCKER_BIN || "docker",
-        },
-        stdio: ["ignore", "pipe", "pipe"],
+    child = spawn(command.program, command.args, {
+      env: {
+        ...process.env,
+        CPG_RUNNER_TOKEN: token,
+        DOCKER_BIN: process.env.DOCKER_BIN || "docker",
       },
-    )
+      stdio: ["ignore", "pipe", "pipe"],
+    })
   } catch (error) {
     reject(error instanceof Error ? error : new Error(String(error)))
     return promise

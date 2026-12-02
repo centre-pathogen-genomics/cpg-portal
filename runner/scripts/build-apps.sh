@@ -5,7 +5,7 @@
 # Usage:
 #   runner/scripts/build-apps.sh [options] [platform ...]
 #
-# Platforms (each must be built on its own OS: the Python sidecar cannot cross-compile):
+# Platforms (each app is packaged with its own OS's toolchain):
 #   mac-arm64 mac-x64 (macOS)  linux-x64 (Linux)  win-x64 (Windows)
 # Default: every platform this host can build.
 #
@@ -42,10 +42,11 @@ artifacts=()
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
-# The OS this script is running on, and the OS a platform's app must be built
-# on. PyInstaller produces a native executable for the host only, so a bundle
-# for another OS would ship the wrong sidecar (a macOS Mach-O in a Linux app
-# fails at startup with "Syntax error: \"(\" unexpected").
+# The OS this script is running on, and the OS a platform's app is packaged on.
+# The sidecar can be assembled for any target on any host (build-sidecar.sh),
+# but the app bundle cannot: signing and notarization (macOS), the NSIS
+# installer (Windows) and the AppImage tooling (Linux) exist only on their own
+# OS.
 host_os() {
   case "$(uname -s)" in
     Darwin) printf 'mac' ;;
@@ -102,7 +103,7 @@ host="$(host_os)"
 for platform in "${platforms[@]}"; do
   want="$(platform_host "${platform}")"
   if [ "${want}" != "${host}" ]; then
-    die "Cannot build ${platform} on ${host}: the Python sidecar cannot be cross-compiled. Build it on ${want} (the release workflow does)."
+    die "Cannot build ${platform} on ${host}: packaging needs that OS's toolchain (codesign/notarytool, NSIS, AppImage). Build it on ${want} (the release workflow does)."
   fi
 done
 
@@ -224,35 +225,6 @@ write_app_manifest() {
   artifacts+=("${APPS_DIR}/${platform}.json")
 }
 
-# Guard against a stale or cross-built sidecar (e.g. a macOS binary copied into
-# a Linux bundle): the app fails at startup if the executable is for another OS.
-assert_sidecar_matches() {
-  local platform="$1"
-  local bin="${RUNNER_DIR}/sidecar/dist/cpg-runner/cpg-runner"
-  local magic
-  [ -f "${bin}" ] || die "Missing sidecar binary: ${bin}"
-  # od is in coreutils/busybox on the supported hosts; skip the check if absent
-  # rather than block a build on a tooling gap.
-  command -v od >/dev/null 2>&1 || return 0
-  magic="$(od -An -tx1 -N4 "${bin}" | tr -d ' \n')"
-  case "${platform}" in
-    linux-*)
-      [ "${magic}" = "7f454c46" ] ||
-        die "The sidecar for ${platform} is not a Linux ELF binary (magic ${magic}); it was built on another OS. Build ${platform} on Linux."
-      ;;
-    win-*)
-      [ "${magic}" = "4d5a" ] ||
-        die "The sidecar for ${platform} is not a Windows PE binary (magic ${magic}); it was built on another OS. Build ${platform} on Windows."
-      ;;
-    mac-*)
-      case "${magic}" in
-        cffaedfe | feedfacf | cafebabe) ;;
-        *) die "The sidecar for ${platform} is not a Mach-O binary (magic ${magic}); it was built on another OS. Build ${platform} on macOS." ;;
-      esac
-      ;;
-  esac
-}
-
 package_mac() {
   local platform="$1" arch="$2" app zip notarize_zip
   if [ "$(uname -s)" != "Darwin" ]; then
@@ -262,7 +234,6 @@ package_mac() {
 
   stage_sidecar "${platform}"
   log "Packaging ${platform}"
-  assert_sidecar_matches "${platform}"
   rotate_previous_app "${platform}"
   run_electron_builder --mac "--${arch}" --dir
   app="$(find_mac_app "${arch}")" || die "electron-builder did not produce an .app bundle for ${platform}"
@@ -299,7 +270,6 @@ package_zip() {
 
   stage_sidecar "${platform}"
   log "Packaging ${platform}"
-  assert_sidecar_matches "${platform}"
   rotate_previous_app "${platform}"
   # electron-builder writes the platform archives to dist/; drop stale ones so the
   # artifact picked below is the one we just built.
