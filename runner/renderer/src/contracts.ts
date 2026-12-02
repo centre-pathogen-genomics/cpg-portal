@@ -171,6 +171,8 @@ export type DatabaseView = {
   installed_at: string | null
   installed_size_bytes: number | null
   error: string | null
+  /** The tail of the last install's output, when this computer kept one. */
+  installation_log: string | null
 }
 
 export type DatabasesPayload = {

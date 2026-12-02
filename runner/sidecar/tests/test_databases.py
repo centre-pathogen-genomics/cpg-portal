@@ -168,6 +168,7 @@ def test_a_failed_install_is_reported(tmp_path):
     view = store.views()[0]
     assert view.status == "failed"
     assert "line one" in (view.error or "")
+    assert "line one" in (view.installation_log or "")
 
 
 def test_a_database_reports_installing_while_its_command_runs(tmp_path):
@@ -677,4 +678,7 @@ def test_gc_keeps_an_artifact_another_tool_references(tmp_path):
     assert other.views()[0].status == "installed"
     store.ref_path.unlink()
     gc_databases(tmp_path / "databases")
-    assert len(list((tmp_path / "databases" / "artifacts").iterdir())) == 1
+    artifacts = tmp_path / "databases" / "artifacts"
+    assert [path.name for path in artifacts.iterdir() if path.is_dir()] == [
+        hash_key("mlst@1")
+    ]

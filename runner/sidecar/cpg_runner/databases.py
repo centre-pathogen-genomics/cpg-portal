@@ -39,6 +39,7 @@ REFS_DIR = "refs"
 INSTALL_LOCK = ".install.lock"
 MANIFEST_NAME = "manifest.json"
 FAILURE_SUFFIX = ".failed.json"
+INSTALL_LOG_SUFFIX = ".install.log"
 STAGING_PREFIX = ".staging-"
 CONFIG_PREFIX = ".config-"
 ENV_PREFIX = ".env-"
@@ -46,6 +47,8 @@ TRASH_PREFIX = ".trash-"
 DATA_MOUNT_ROOT = "/data"
 # Lines kept so a failed install can say why it failed.
 FAILURE_TAIL_LINES = 20
+# Lines kept in the per-version install log the panel shows on demand.
+INSTALL_LOG_LINES = 200
 
 
 class DatabaseError(Exception):
@@ -125,6 +128,7 @@ class DatabaseView(DatabaseSpec):
     installed_at: str | None = None
     installed_size_bytes: int | None = None
     error: str | None = None
+    installation_log: str | None = None
 
 
 class MountPlan(BaseModel):
@@ -246,6 +250,9 @@ def gc_databases(databases_dir: Path) -> None:
                 _remove(path)
             elif name.endswith(FAILURE_SUFFIX):
                 if name[: -len(FAILURE_SUFFIX)] not in collected:
+                    _remove(path)
+            elif name.endswith(INSTALL_LOG_SUFFIX):
+                if name[: -len(INSTALL_LOG_SUFFIX)] not in collected:
                     _remove(path)
             elif name not in collected:
                 _remove(path)
@@ -494,6 +501,9 @@ class DatabaseStore:
     def _failure_path(self, key: str) -> Path:
         return self.artifacts_dir / f"{hash_key(key)}{FAILURE_SUFFIX}"
 
+    def _install_log_path(self, key: str) -> Path:
+        return self.artifacts_dir / f"{hash_key(key)}{INSTALL_LOG_SUFFIX}"
+
     def _manifest(self, key: str) -> dict | None:
         payload = _read_json(self._artifact_dir(key) / MANIFEST_NAME)
         return payload if isinstance(payload, dict) else None
@@ -520,6 +530,12 @@ class DatabaseStore:
         # the installer is doing, not what it is replacing.
         if key in self._installing:
             status = "installing"
+        installation_log: str | None = None
+        try:
+            text = self._install_log_path(key).read_text(encoding="utf-8").strip()
+            installation_log = text or None
+        except OSError:
+            pass
         return DatabaseView(
             **spec.model_dump(),
             key=key,
@@ -529,6 +545,7 @@ class DatabaseStore:
                 manifest.get("size_bytes") if manifest else None
             ),
             error=failure.get("error") if failure else None,
+            installation_log=installation_log,
         )
 
     def views(self) -> list[DatabaseView]:
@@ -654,6 +671,7 @@ class DatabaseStore:
             if not self._key_in_other_refs(key):
                 _remove(self._artifact_dir(key))
                 self._failure_path(key).unlink(missing_ok=True)
+                self._install_log_path(key).unlink(missing_ok=True)
             if rolling_snapshot:
                 self._write_ref(
                     [
@@ -888,9 +906,11 @@ class DatabaseStore:
         config = self.artifacts_dir / f"{CONFIG_PREFIX}{token}"
         env_file = self.artifacts_dir / f"{ENV_PREFIX}{token}"
         recent: deque[str] = deque(maxlen=FAILURE_TAIL_LINES)
+        log_lines: deque[str] = deque(maxlen=INSTALL_LOG_LINES)
 
         def emit(line: str) -> None:
             recent.append(line)
+            log_lines.append(line)
             log(line)
 
         self._installing.add(key)
@@ -951,6 +971,17 @@ class DatabaseStore:
             self._installing.discard(key)
             _remove(config)
             env_file.unlink(missing_ok=True)
+            self._write_install_log(key, log_lines)
+
+    def _write_install_log(self, key: str, lines: deque[str]) -> None:
+        """Keep the tail of this version's install output for the panel."""
+        try:
+            self._install_log_path(key).write_text(
+                "\n".join(lines) + ("\n" if lines else ""),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
 
     def _publish(self, staging: Path, target: Path, token: str) -> None:
         """Swap a finished staging tree into place, keeping the old one until

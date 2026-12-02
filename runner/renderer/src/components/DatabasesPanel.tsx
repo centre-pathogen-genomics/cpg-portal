@@ -286,11 +286,9 @@ export function DatabasesPanel({
                         const installing =
                           busy === view.key || view.status === "installing"
                         return (
-                          <div
-                            key={view.key}
-                            className="flex flex-wrap items-center justify-between gap-2 text-sm"
-                          >
-                            <div className="min-w-0">
+                          <div key={view.key} className="text-sm">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
                                 <input
                                   type="radio"
@@ -317,9 +315,6 @@ export function DatabasesPanel({
                                   </span>
                                 )}
                               </div>
-                              <p className="text-muted-foreground mt-1 truncate font-mono text-xs">
-                                {view.install_command}
-                              </p>
                             </div>
                             {installing ? (
                               <span className="text-muted-foreground flex items-center gap-1 text-xs">
@@ -340,6 +335,27 @@ export function DatabasesPanel({
                                   : "Uninstall"}
                               </Button>
                             )}
+                            </div>
+                            <details className="mt-1">
+                              <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                                {view.installation_log || view.error
+                                  ? "Command and install log"
+                                  : "Command"}
+                              </summary>
+                              <pre className="mt-1 rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words">
+                                {view.install_command}
+                              </pre>
+                              {view.error && (
+                                <pre className="text-destructive mt-1 max-h-48 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-words">
+                                  {view.error}
+                                </pre>
+                              )}
+                              {view.installation_log && (
+                                <pre className="mt-1 max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-words">
+                                  {view.installation_log}
+                                </pre>
+                              )}
+                            </details>
                           </div>
                         )
                       })}
@@ -365,11 +381,9 @@ export function DatabasesPanel({
                             view.required &&
                             view.status === "uninstalled")
                         return (
-                          <div
-                            key={view.key}
-                            className="flex flex-wrap items-center justify-between gap-2 text-sm"
-                          >
-                            <div className="min-w-0">
+                          <div key={view.key} className="text-sm">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
                                 {showVersion && (
                                   <span className="text-muted-foreground">
@@ -384,15 +398,7 @@ export function DatabasesPanel({
                                     {size}
                                   </span>
                                 )}
-                                {view.error && (
-                                  <span className="text-destructive truncate text-xs">
-                                    {view.error}
-                                  </span>
-                                )}
                               </div>
-                              <p className="text-muted-foreground mt-1 truncate font-mono text-xs">
-                                {view.install_command}
-                              </p>
                             </div>
                             {installing ? (
                               <span className="text-muted-foreground flex items-center gap-1 text-xs">
@@ -412,6 +418,27 @@ export function DatabasesPanel({
                                 {view.status === "failed" ? "Retry" : "Install"}
                               </Button>
                             )}
+                            </div>
+                            <details className="mt-1">
+                              <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                                {view.installation_log || view.error
+                                  ? "Command and install log"
+                                  : "Command"}
+                              </summary>
+                              <pre className="mt-1 rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words">
+                                {view.install_command}
+                              </pre>
+                              {view.error && (
+                                <pre className="text-destructive mt-1 max-h-48 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-words">
+                                  {view.error}
+                                </pre>
+                              )}
+                              {view.installation_log && (
+                                <pre className="mt-1 max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-words">
+                                  {view.installation_log}
+                                </pre>
+                              )}
+                            </details>
                           </div>
                         )
                       })}

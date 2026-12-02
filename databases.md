@@ -184,6 +184,7 @@ userData/databases/
     ├── <sha256(name@version)[:16]>/
     │   ├── manifest.json
     │   └── ... installed bytes
+    ├── <hash>.install.log     tail of the last install's output
     └── <hash>.failed.json     last failure for that version
 ```
 

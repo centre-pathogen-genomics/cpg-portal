@@ -520,9 +520,6 @@ export default function DatabasesSection() {
                                         </span>
                                       )}
                                     </div>
-                                    <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
-                                      {version.install_command}
-                                    </p>
                                   </div>
                                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                                     {versionBusy ? (
@@ -584,16 +581,26 @@ export default function DatabasesSection() {
                                       )}
                                   </div>
                                 </div>
-                                {version.installation_log && (
-                                  <details className="mt-2">
-                                    <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-                                      Installation log
-                                    </summary>
-                                    <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap">
-                                      {version.installation_log}
-                                    </pre>
-                                  </details>
-                                )}
+                                <details className="mt-2">
+                                  <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                                    {version.installation_log
+                                      ? "Command and installation log"
+                                      : "Command"}
+                                  </summary>
+                                  <pre className="mt-2 rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-words">
+                                    {version.install_command}
+                                  </pre>
+                                  {version.installation_log && (
+                                    <>
+                                      <p className="mt-3 text-xs font-medium text-muted-foreground">
+                                        Installation log
+                                      </p>
+                                      <pre className="mt-1 max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-words">
+                                        {version.installation_log}
+                                      </pre>
+                                    </>
+                                  )}
+                                </details>
                               </div>
                             )
                           })
