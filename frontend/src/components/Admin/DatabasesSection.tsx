@@ -341,7 +341,7 @@ export default function DatabasesSection() {
                       <Badge variant="outline">
                         {database.versioning === "rolling"
                           ? "Rolling"
-                          : "Versioned"}
+                          : "Pinned"}
                       </Badge>
                       <Badge variant="outline">
                         {database.versions.length} version
@@ -616,7 +616,7 @@ export default function DatabasesSection() {
       </CardContent>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>New database</DialogTitle>
             <DialogDescription>
@@ -625,7 +625,7 @@ export default function DatabasesSection() {
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               <div>
                 <Label htmlFor="new-database-name">Name</Label>
                 <Input
@@ -652,15 +652,18 @@ export default function DatabasesSection() {
                     }))
                   }
                 >
-                  <SelectTrigger id="new-database-versioning" className="mt-2">
+                  <SelectTrigger
+                    id="new-database-versioning"
+                    className="mt-2 w-full min-w-0"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="rolling">
-                      Rolling: no upstream version
+                      Rolling: dated snapshots
                     </SelectItem>
                     <SelectItem value="pinned">
-                      Versioned: upstream names each release
+                      Pinned: named upstream versions
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -668,8 +671,8 @@ export default function DatabasesSection() {
             </div>
             <p className="-mt-2 text-xs text-muted-foreground">
               Rolling suits GISAID extracts and MLST snapshots, where each build
-              is dated. Versioned suits a Kraken tarball whose filename carries
-              the release date.
+              is dated. Pinned suits a Kraken tarball whose filename carries the
+              release name.
             </p>
             <div>
               <Label htmlFor="new-database-description">Description</Label>
@@ -705,7 +708,7 @@ export default function DatabasesSection() {
                 there.
               </p>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               <div>
                 <Label htmlFor="new-database-size">
                   Expected size in bytes
@@ -783,7 +786,7 @@ export default function DatabasesSection() {
           if (!open) setEditTarget(null)
         }}
       >
-        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>Edit {editTarget?.name}</DialogTitle>
             <DialogDescription>
@@ -792,7 +795,7 @@ export default function DatabasesSection() {
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               <div>
                 <Label htmlFor="edit-database-versioning">Versioning</Label>
                 <Select
@@ -804,15 +807,18 @@ export default function DatabasesSection() {
                     }))
                   }
                 >
-                  <SelectTrigger id="edit-database-versioning" className="mt-2">
+                  <SelectTrigger
+                    id="edit-database-versioning"
+                    className="mt-2 w-full min-w-0"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="rolling">
-                      Rolling: no upstream version
+                      Rolling: dated snapshots
                     </SelectItem>
                     <SelectItem value="pinned">
-                      Versioned: upstream names each release
+                      Pinned: named upstream versions
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -920,7 +926,7 @@ export default function DatabasesSection() {
           }
         }}
       >
-        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
               {versionTarget?.versioning === "rolling"
