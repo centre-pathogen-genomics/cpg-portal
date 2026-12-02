@@ -8,7 +8,13 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import RenderMarkdown from "@/components/Common/Markdown";
 import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog";
@@ -123,6 +129,49 @@ function readAsideWidth(): number {
     // ignore
   }
   return ASIDE_DEFAULT;
+}
+
+/**
+ * One reason the tool cannot run, with the action that clears it. Every
+ * blocker in the run settings uses this row, so they read and look alike.
+ */
+function RunBlocker({
+  icon: Icon,
+  tone = "muted",
+  action,
+  children,
+}: {
+  icon?: typeof CircleAlert;
+  tone?: "muted" | "destructive";
+  action?: { label: string; onClick: () => void };
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role={tone === "destructive" ? "alert" : undefined}
+      className={cn(
+        "mb-2 flex items-start gap-1.5 text-sm",
+        tone === "destructive" ? "text-destructive" : "text-muted-foreground",
+      )}
+    >
+      {Icon && <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
+      <p>
+        {children}
+        {action && (
+          <>
+            {" "}
+            <button
+              type="button"
+              onClick={action.onClick}
+              className="font-medium underline underline-offset-2 hover:no-underline"
+            >
+              {action.label}
+            </button>
+          </>
+        )}
+      </p>
+    </div>
+  );
 }
 
 export function ToolPage({ toolId }: { toolId: string }) {
@@ -364,12 +413,6 @@ export function ToolPage({ toolId }: { toolId: string }) {
     !status?.installing &&
     (status?.databases.required_missing.length ?? 0) === 0;
   const needsInstall = !!status && doctorReady && installState !== "installed";
-
-  const blockedReason = !doctorReady
-    ? "Docker is not ready."
-    : needsInstall
-      ? "Install the tool environment to run this tool."
-      : null;
 
   // Settings save as they change: there is nothing to confirm afterwards.
   async function updateSettings(patch: Partial<Settings>) {
@@ -832,44 +875,37 @@ export function ToolPage({ toolId }: { toolId: string }) {
                 </div>
               </div>
               <div className="bg-background shrink-0 border-t px-6 py-3">
-                {missingDatabases.length > 0 && (
-                  <div
-                    role="alert"
-                    className="text-destructive mb-2 flex items-start gap-1.5 text-sm"
-                  >
-                    <CircleAlert
-                      className="mt-0.5 size-4 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <p>
-                      {missingDatabases.length === 1
-                        ? `This tool cannot run until its required database "${missingDatabases[0]}" is installed.`
-                        : `This tool cannot run until its required databases (${missingDatabases.join(", ")}) are installed.`}{" "}
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab("databases")}
-                        className="font-medium underline underline-offset-2 hover:no-underline"
-                      >
-                        Install in Databases
-                      </button>
-                    </p>
-                  </div>
-                )}
-                {blockedReason && !doctorReady && (
-                  <p className="text-muted-foreground mb-2 text-sm">
-                    {blockedReason}
-                  </p>
+                {!doctorReady && (
+                  <RunBlocker icon={CircleAlert} tone="destructive">
+                    Docker is not ready.
+                  </RunBlocker>
                 )}
                 {needsInstall && (
-                  <p className="mb-2">
-                    <button
-                      type="button"
-                      onClick={() => setInstallDismissed(false)}
-                      className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 text-sm underline-offset-2 hover:underline"
-                    >
-                      Install the tool environment to run this tool.
-                    </button>
-                  </p>
+                  <RunBlocker
+                    icon={Download}
+                    action={{
+                      label: "Install environment",
+                      onClick: () => setInstallDismissed(false),
+                    }}
+                  >
+                    This tool cannot run until its environment is installed.
+                  </RunBlocker>
+                )}
+                {/* Installing the environment installs the required databases
+                    with it, so the database warning waits for that to finish. */}
+                {installState === "installed" && missingDatabases.length > 0 && (
+                  <RunBlocker
+                    icon={CircleAlert}
+                    tone="destructive"
+                    action={{
+                      label: "Install in Databases",
+                      onClick: () => setActiveTab("databases"),
+                    }}
+                  >
+                    {missingDatabases.length === 1
+                      ? `This tool cannot run until its required database "${missingDatabases[0]}" is installed.`
+                      : `This tool cannot run until its required databases (${missingDatabases.join(", ")}) are installed.`}
+                  </RunBlocker>
                 )}
                 {submit}
               </div>

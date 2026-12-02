@@ -173,6 +173,8 @@ export type DatabaseView = {
   error: string | null
   /** The tail of the last install's output, when this computer kept one. */
   installation_log: string | null
+  /** Other tools whose refs list this version; the bytes are shared. */
+  shared_with?: string[]
 }
 
 export type DatabasesPayload = {

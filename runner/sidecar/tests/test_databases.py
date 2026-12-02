@@ -653,6 +653,26 @@ def test_uninstalling_a_pinned_version_keeps_it_reinstallable(tmp_path):
     assert store.views()[0].status == "installed"
 
 
+def test_a_shared_version_lists_the_other_tools_and_uninstalls_for_all(
+    tmp_path,
+):
+    entry = make_database()
+    first = make_databases(tmp_path, tool_id="tool-1", entries=[entry])
+    second = make_databases(tmp_path, tool_id="tool-2", entries=[entry])
+    _install(first, "mlst@1")
+
+    assert first.views()[0].shared_with == ["tool-2"]
+    assert second.views()[0].shared_with == ["tool-1"]
+    assert second.views()[0].status == "installed"
+
+    first.uninstall("mlst@1")
+
+    # The bytes are shared, so they go for both tools and either can install
+    # the version again.
+    assert first.views()[0].status == "uninstalled"
+    assert second.views()[0].status == "uninstalled"
+
+
 def test_pack_sync_keeps_locally_created_versions(tmp_path):
     store = make_databases(tmp_path, entries=[make_database()])
     client = _client(tmp_path, store)

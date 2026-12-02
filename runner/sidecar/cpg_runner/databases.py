@@ -129,6 +129,9 @@ class DatabaseView(DatabaseSpec):
     installed_size_bytes: int | None = None
     error: str | None = None
     installation_log: str | None = None
+    # Tool ids whose refs list this same version. The bytes are shared, so an
+    # uninstall removes them for those tools too.
+    shared_with: list[str] = Field(default_factory=list)
 
 
 class MountPlan(BaseModel):
@@ -519,7 +522,9 @@ class DatabaseStore:
             return "failed"
         return "uninstalled"
 
-    def _view(self, spec: DatabaseSpec) -> DatabaseView:
+    def _view(
+        self, spec: DatabaseSpec, shared_with: list[str] | None = None
+    ) -> DatabaseView:
         key = self.key_of(spec)
         manifest = self._manifest(key)
         failure = self._failure(key) if manifest is None else None
@@ -546,10 +551,19 @@ class DatabaseStore:
             ),
             error=failure.get("error") if failure else None,
             installation_log=installation_log,
+            shared_with=(
+                self._shared_with(key)
+                if shared_with is None
+                else shared_with
+            ),
         )
 
     def views(self) -> list[DatabaseView]:
-        return [self._view(spec) for spec in self._read_ref()]
+        shared = self._shared_map()
+        return [
+            self._view(spec, shared.get(self.key_of(spec), []))
+            for spec in self._read_ref()
+        ]
 
     def _groups(self) -> dict[str, list[DatabaseSpec]]:
         groups: dict[str, list[DatabaseSpec]] = {}
@@ -655,23 +669,22 @@ class DatabaseStore:
         return self._view(target.model_copy(update={"is_default": True}))
 
     def uninstall(self, key: str) -> None:
-        """Delete the shared bytes when no other tool still lists them.
+        """Delete the shared bytes, for every tool that lists this version.
 
-        A pinned version keeps its definition (the pack lists it), so its
-        status becomes `uninstalled` and it can be installed again. A rolling
-        database's dated local version is a snapshot, not a definition: it is
-        removed outright, and the pack's prompt comes back as the fresh
-        "install current data" action.
+        A pinned version keeps its definition in each tool's ref (the pack
+        lists it), so every tool sees it `uninstalled` and can install it
+        again. A rolling database's dated local version is a snapshot, not a
+        definition: it is removed outright, and the pack's prompt comes back
+        as the fresh "install current data" action.
         """
         entry = self._entry(key)
         rolling_snapshot = (
             entry.local and entry.database.versioning == "rolling"
         )
         with exclusive_lock(self.databases_dir / INSTALL_LOCK):
-            if not self._key_in_other_refs(key):
-                _remove(self._artifact_dir(key))
-                self._failure_path(key).unlink(missing_ok=True)
-                self._install_log_path(key).unlink(missing_ok=True)
+            _remove(self._artifact_dir(key))
+            self._failure_path(key).unlink(missing_ok=True)
+            self._install_log_path(key).unlink(missing_ok=True)
             if rolling_snapshot:
                 self._write_ref(
                     [
@@ -685,14 +698,20 @@ class DatabaseStore:
             # install again; the GC then finds the bytes unreferenced.
             self.sync()
 
-    def _key_in_other_refs(self, key: str) -> bool:
+    def _shared_map(self) -> dict[str, list[str]]:
+        """The other tools that list each key, by key."""
+        users: dict[str, list[str]] = {}
         for path in self.refs_dir.glob("*.json"):
             if path == self.ref_path:
                 continue
             for item in _ref_entries(path):
-                if _entry_key(item) == key:
-                    return True
-        return False
+                key = _entry_key(item)
+                if key is not None:
+                    users.setdefault(key, []).append(path.stem)
+        return users
+
+    def _shared_with(self, key: str) -> list[str]:
+        return sorted(self._shared_map().get(key, []))
 
     # -- install -----------------------------------------------------------
 
