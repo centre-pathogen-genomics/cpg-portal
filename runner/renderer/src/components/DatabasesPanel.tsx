@@ -199,7 +199,7 @@ export function DatabasesPanel({
             const required = group.versions.some((view) => view.required)
             // The install command fetches current data, so every version
             // here is the date this machine installed it.
-            const unversioned = group.versions.every(
+            const rolling = group.versions.every(
               (view) => view.database.versioning === "rolling",
             )
             // The sidecar runs one install at a time.
@@ -225,12 +225,12 @@ export function DatabasesPanel({
                     {group.versions.length === 1 ? "" : "s"}
                   </span>
                   {required && <Badge variant="secondary">required</Badge>}
-                  {unversioned && (
+                  {rolling && (
                     <Badge
                       variant="outline"
-                      title="This database fetches current data, so each install is dated then"
+                      title="Each install fetches current data and is dated at install time"
                     >
-                      unversioned
+                      Rolling
                     </Badge>
                   )}
                   {installed.length === 0 && required && (
@@ -334,6 +334,7 @@ export function DatabasesPanel({
                     </p>
                     <div className="grid gap-1">
                       {available.map((view) => {
+                        const size = sizeLabel(view)
                         // A tool install runs its databases after the
                         // environment, so a required row still missing is
                         // part of the install in progress.
@@ -357,6 +358,11 @@ export function DatabasesPanel({
                               <Badge variant={STATUS_VARIANT[view.status]}>
                                 {STATUS_LABEL[view.status]}
                               </Badge>
+                              {size && (
+                                <span className="text-muted-foreground text-xs">
+                                  {size}
+                                </span>
+                              )}
                               {view.error && (
                                 <span className="text-destructive truncate text-xs">
                                   {view.error}
