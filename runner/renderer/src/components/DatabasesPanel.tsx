@@ -213,6 +213,10 @@ export function DatabasesPanel({
             const blocked = busy !== null || status.installing
             // One pending version needs no chip: the section says what it is.
             const showVersion = group.versions.length > 1
+            // Updating is a database action, not a per-version one: it builds
+            // from the mounted default, or the first installed version.
+            const updateView =
+              installed.find((view) => view.is_default) ?? installed[0]
             return (
               <div
                 key={`${group.mount}-${group.name}`}
@@ -240,6 +244,23 @@ export function DatabasesPanel({
                     <span className="text-destructive text-xs">
                       a required database is not installed
                     </span>
+                  )}
+                  {updateView && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="ml-auto"
+                      disabled={blocked}
+                      onClick={() => {
+                        setInstallTarget({ view: updateView, mode: "update" })
+                        setValues({})
+                        setCreateNew(true)
+                        setNewVersion("")
+                      }}
+                    >
+                      Update…
+                    </Button>
                   )}
                 </div>
 
@@ -306,19 +327,6 @@ export function DatabasesPanel({
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                  <DropdownMenuItem
-                                    onSelect={() => {
-                                      setInstallTarget({
-                                        view,
-                                        mode: "update",
-                                      })
-                                      setValues({})
-                                      setCreateNew(true)
-                                      setNewVersion("")
-                                    }}
-                                  >
-                                    Update…
-                                  </DropdownMenuItem>
                                   {!view.is_default && (
                                     <DropdownMenuItem
                                       onSelect={() => void makeDefault(view)}
