@@ -15,7 +15,7 @@ from cpg_runner.databases import (
     hash_key,
 )
 from cpg_runner.docker_args import build_data_install_args
-from cpg_runner.installer import Installer
+from cpg_runner.installer import InstallCancelled, Installer
 from cpg_runner.runs import TERMINAL_STATUSES, RunManager
 from cpg_runner.state import StateStore
 from fastapi.testclient import TestClient
@@ -253,6 +253,60 @@ def test_the_installer_installs_the_selected_databases(tmp_path):
     assert docker.run_args[0][docker.run_args[0].index("--name") + 1] == (
         "cpg-runner-data-tool-1"
     )
+
+
+class CancellingDataDocker(DataDocker):
+    """Blocks inside the install command until a cancel removes the container."""
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def run(self, args, on_line) -> int:
+        self.run_args.append(args)
+        self.started.set()
+        self.release.wait(5)
+        return 0
+
+    def rm_force(self, name: str) -> int:
+        self.release.set()
+        return super().rm_force(name)
+
+
+def test_cancelling_a_database_install_reports_a_cancel(tmp_path):
+    """Cancel must stop the running command and report a cancel, not a
+    failure, so the panel re-enables and offers Install again."""
+    store = make_databases(tmp_path, entries=[make_database()])
+    tool = make_tool()
+    docker = CancellingDataDocker()
+    installer = Installer(
+        resources=Resources(tool=tool, runner=make_runner()),
+        docker=docker,
+        doctor=FakeDoctor(),
+        store=_state(tmp_path, tool),
+        databases=store,
+    )
+    failures: list[BaseException] = []
+
+    def install() -> None:
+        try:
+            installer.install_databases([("mlst@1", {})], force=False)
+        except BaseException as exc:  # noqa: BLE001 - the cancel is the point
+            failures.append(exc)
+
+    thread = threading.Thread(target=install)
+    thread.start()
+    wait_for(docker.started.is_set)
+    installer.cancel()
+    wait_for(lambda: not thread.is_alive())
+
+    assert len(failures) == 1
+    assert isinstance(failures[0], InstallCancelled)
+    # A cancel leaves the version uninstalled, not failed.
+    assert {view.key: view.status for view in store.views()} == {
+        "mlst@1": "uninstalled"
+    }
 
 
 def test_the_installer_installs_only_the_default_version(tmp_path):

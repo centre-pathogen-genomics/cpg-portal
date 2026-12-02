@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { humanReadableDateTime } from "@/utils";
-import { api, errorMessage } from "../api";
+import { ApiError, api, errorMessage } from "../api";
 import type {
   DatabasesPayload,
   DatabaseView,
@@ -101,6 +101,7 @@ export function DatabasesPanel({
   const [payload, setPayload] = useState<DatabasesPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const [installTarget, setInstallTarget] = useState<InstallTarget | null>(
     null,
   );
@@ -216,9 +217,35 @@ export function DatabasesPanel({
       await load();
       onChanged();
     } catch (failure) {
-      toast.error(errorMessage(failure));
+      if (
+        failure instanceof ApiError &&
+        failure.status === 409 &&
+        failure.detail === "Installation cancelled"
+      ) {
+        toast.info("Installation cancelled");
+        setInstallTarget(null);
+        setValues({});
+        await load();
+        onChanged();
+      } else {
+        toast.error(errorMessage(failure));
+      }
     } finally {
       setBusy(null);
+      setCancelling(false);
+    }
+  }
+
+  // The install request only returns once the sidecar has stopped, so the
+  // button stays busy until the cancellation has actually taken effect.
+  async function cancelInstall() {
+    if (cancelling) return;
+    setCancelling(true);
+    try {
+      await api.post("/install/cancel");
+    } catch (failure) {
+      toast.error(errorMessage(failure));
+      setCancelling(false);
     }
   }
 
@@ -419,9 +446,24 @@ export function DatabasesPanel({
                                   onToggle={() => toggleCommand(view.key)}
                                 />
                                 {installing ? (
-                                  <span className="text-muted-foreground flex items-center gap-1 text-xs">
-                                    <LoaderCircle className="size-3.5 animate-spin" />
-                                    Installing
+                                  <span className="flex items-center gap-2">
+                                    <span className="text-muted-foreground flex items-center gap-1 text-xs">
+                                      <LoaderCircle className="size-3.5 animate-spin" />
+                                      Installing
+                                    </span>
+                                    {busy === view.key && (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={cancelling}
+                                        onClick={() => void cancelInstall()}
+                                      >
+                                        {cancelling
+                                          ? "Cancelling…"
+                                          : "Cancel"}
+                                      </Button>
+                                    )}
                                   </span>
                                 ) : (
                                   <Button
@@ -494,9 +536,24 @@ export function DatabasesPanel({
                                   onToggle={() => toggleCommand(view.key)}
                                 />
                                 {installing ? (
-                                  <span className="text-muted-foreground flex items-center gap-1 text-xs">
-                                    <LoaderCircle className="size-3.5 animate-spin" />
-                                    Installing
+                                  <span className="flex items-center gap-2">
+                                    <span className="text-muted-foreground flex items-center gap-1 text-xs">
+                                      <LoaderCircle className="size-3.5 animate-spin" />
+                                      Installing
+                                    </span>
+                                    {busy === view.key && (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={cancelling}
+                                        onClick={() => void cancelInstall()}
+                                      >
+                                        {cancelling
+                                          ? "Cancelling…"
+                                          : "Cancel"}
+                                      </Button>
+                                    )}
                                   </span>
                                 ) : (
                                   <Button
@@ -638,9 +695,18 @@ export function DatabasesPanel({
             <Button
               type="button"
               variant="outline"
-              onClick={() => setInstallTarget(null)}
+              disabled={cancelling}
+              onClick={() => {
+                if (busy !== null) void cancelInstall();
+                else setInstallTarget(null);
+              }}
             >
-              Cancel
+              {cancelling && <LoaderCircle className="animate-spin" />}
+              {busy === null
+                ? "Cancel"
+                : cancelling
+                  ? "Cancelling…"
+                  : "Cancel install"}
             </Button>
           </DialogFooter>
         </DialogContent>

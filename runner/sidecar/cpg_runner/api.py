@@ -275,6 +275,10 @@ def create_app(
             views = installer.install_databases([(key, values)], force=False)
         except InstallAlreadyRunning as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except InstallCancelled as exc:
+            raise HTTPException(
+                status_code=409, detail="Installation cancelled"
+            ) from exc
         except DatabaseError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return views[-1] if views else _known_view(key)

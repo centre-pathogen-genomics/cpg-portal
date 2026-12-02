@@ -55,6 +55,10 @@ class DatabaseError(Exception):
     """A database could not be installed."""
 
 
+class InstallCancelled(Exception):
+    """Raised inside a database install once the user cancels it."""
+
+
 class DatabaseBusy(DatabaseError):
     """Another install holds the shared lock."""
 
@@ -988,6 +992,13 @@ class DatabaseStore:
             )
             self._publish(staging, self._artifact_dir(key), token)
             self._failure_path(key).unlink(missing_ok=True)
+        except InstallCancelled:
+            # A cancel is not a failure: drop the half-built staging tree and
+            # leave no failure record for the panel to retry from.
+            _remove(staging)
+            _remove(config)
+            env_file.unlink(missing_ok=True)
+            raise
         except Exception as exc:
             _remove(staging)
             _remove(config)

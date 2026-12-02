@@ -11,7 +11,12 @@ from pathlib import Path
 import httpx
 
 from .config import Resources
-from .databases import DatabaseError, DatabaseStore, DatabaseView
+from .databases import (
+    DatabaseError,
+    DatabaseStore,
+    DatabaseView,
+    InstallCancelled,
+)
 from .docker_args import (
     CONDA_PKGS_VOLUME,
     build_clean_args,
@@ -42,10 +47,6 @@ class InstallBlocked(Exception):
 
 class InstallAlreadyRunning(Exception):
     pass
-
-
-class InstallCancelled(Exception):
-    """Raised inside the install thread once the user cancels it."""
 
 
 class Installer:
@@ -366,10 +367,7 @@ class Installer:
                 )
             ]
 
-        views = self._database_action(action)
-        if not views:
-            raise InstallCancelled()
-        return views[-1]
+        return self._database_action(action)[-1]
 
     def _database_action(
         self, action: Callable[[], list[DatabaseView]]
@@ -408,7 +406,9 @@ class Installer:
         if cancelled:
             self._log("Installation cancelled.")
             self._publish_state(self.state)
-            return views
+            # Tell the waiting request that this was a cancel, not an install
+            # that happened to produce nothing.
+            raise InstallCancelled()
         self._publish_state("installed")
         return views
 
