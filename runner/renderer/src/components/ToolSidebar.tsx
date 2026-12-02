@@ -3,6 +3,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Settings,
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -57,10 +58,13 @@ function readWidth(): number {
 export function ToolSidebar({
   activeToolId,
   beforeOpen,
+  onOpenSettings,
 }: {
   activeToolId?: string | null;
   /** Asked before a tool is opened; false leaves the click to the caller. */
   beforeOpen?: (toolId: string) => boolean | Promise<boolean>;
+  /** Opens the app's global settings; omitted where there is nothing to open. */
+  onOpenSettings?: () => void;
 }) {
   const bridge = window.cpgRunner;
   const images = useToolImages();
@@ -283,21 +287,39 @@ export function ToolSidebar({
       </nav>
 
       <div className="grid gap-1 border-t p-2">
-        <Button
-          type="button"
-          variant="ghost"
+        <div
           className={cn(
-            "w-full",
-            collapsed ? "justify-center" : "justify-start",
+            "flex items-center gap-1",
+            collapsed ? "flex-col" : "justify-between",
           )}
-          disabled={openingId !== null || !bridge}
-          title={collapsed ? "Add tool" : undefined}
-          aria-label={collapsed ? "Add tool" : undefined}
-          onClick={() => setAddOpen(true)}
         >
-          <Plus />
-          {!collapsed && "Add tool"}
-        </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className={cn(
+              collapsed ? "w-full justify-center" : "flex-1 justify-start",
+            )}
+            disabled={openingId !== null || !bridge}
+            title={collapsed ? "Add tool" : undefined}
+            aria-label={collapsed ? "Add tool" : undefined}
+            onClick={() => setAddOpen(true)}
+          >
+            <Plus />
+            {!collapsed && "Add tool"}
+          </Button>
+          {onOpenSettings && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Settings"
+              aria-label="Settings"
+              onClick={onOpenSettings}
+            >
+              <Settings />
+            </Button>
+          )}
+        </div>
       </div>
 
       <AddToolDialog

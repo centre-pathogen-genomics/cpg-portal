@@ -4,7 +4,6 @@ import {
   EllipsisVertical,
   ExternalLink,
   LoaderCircle,
-  Settings as SettingsIcon,
   Trash2,
   Wrench,
 } from "lucide-react";
@@ -573,7 +572,10 @@ export function ToolPage({ toolId }: { toolId: string }) {
       className="flex h-full"
       style={{ "--aside-w": `${asideWidth}px` } as React.CSSProperties}
     >
-      <ToolSidebar activeToolId={toolId} />
+      <ToolSidebar
+        activeToolId={toolId}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
 
       {/* A new tool starts with its own params and a fresh form: its values,
           the rerun prefill and the picked CPUs all belong to one tool. */}
@@ -808,15 +810,6 @@ export function ToolPage({ toolId }: { toolId: string }) {
                     alt="CPG"
                     className="h-14 w-auto shrink-0"
                   />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Global settings"
-                    onClick={() => setSettingsOpen(true)}
-                  >
-                    <SettingsIcon className="h-4 w-4" />
-                  </Button>
                   <SettingsDialog
                     open={settingsOpen}
                     onOpenChange={setSettingsOpen}

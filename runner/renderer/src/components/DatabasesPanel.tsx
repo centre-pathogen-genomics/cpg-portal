@@ -209,16 +209,19 @@ export function DatabasesPanel({
             const blocked = busy !== null || status.installing
             // One pending version needs no chip: the section says what it is.
             const showVersion = group.versions.length > 1
-            // Updating is a database action, not a per-version one: it builds
-            // from the mounted default, or the first installed version. A
-            // rolling database with nothing installed updates from the pack
-            // prompt, which is the "fetch current data" action.
+            // Adding a version is a database action, not a per-version one:
+            // it builds from the mounted default, else the first installed
+            // version, else the first pack version (a pinned database always
+            // has one). A rolling database with nothing installed updates
+            // from its pack prompt, which is the "fetch current data" action.
             const rollingPrompt = rolling ? available[0] : undefined
             const updateView =
               installed.find((view) => view.is_default) ??
               installed[0] ??
-              rollingPrompt
-            const updateMode = installed.length > 0 ? "update" : "install"
+              rollingPrompt ??
+              available[0]
+            const updateMode =
+              installed.length > 0 || !rolling ? "update" : "install"
             return (
               <div
                 key={`${group.mount}-${group.name}`}
@@ -266,7 +269,7 @@ export function DatabasesPanel({
                         setNewVersion("")
                       }}
                     >
-                      {rolling ? "Update to latest" : "Update…"}
+                      {rolling ? "Update to latest" : "Add version"}
                     </Button>
                   )}
                 </div>
