@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { humanReadableDateTime } from "@/utils"
 import { api, errorMessage } from "../api"
 import type {
   DatabasesPayload,
@@ -289,25 +290,36 @@ export function DatabasesPanel({
                             key={view.key}
                             className="flex flex-wrap items-center justify-between gap-2 text-sm"
                           >
-                            <div className="flex min-w-0 flex-wrap items-center gap-2">
-                              <input
-                                type="radio"
-                                className="accent-primary size-3.5"
-                                name={`default-${group.mount}-${group.name}`}
-                                checked={view.is_default}
-                                disabled={blocked}
-                                title="The version runs mount"
-                                aria-label={`Use v${view.version} for runs`}
-                                onChange={() => void makeDefault(view)}
-                              />
-                              <span className="font-medium">
-                                v{view.version}
-                              </span>
-                              {size && (
-                                <span className="text-muted-foreground text-xs">
-                                  {size}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <input
+                                  type="radio"
+                                  className="accent-primary size-3.5"
+                                  name={`default-${group.mount}-${group.name}`}
+                                  checked={view.is_default}
+                                  disabled={blocked}
+                                  title="The version runs mount"
+                                  aria-label={`Use v${view.version} for runs`}
+                                  onChange={() => void makeDefault(view)}
+                                />
+                                <span className="font-medium">
+                                  v{view.version}
                                 </span>
-                              )}
+                                {size && (
+                                  <span className="text-muted-foreground text-xs">
+                                    {size}
+                                  </span>
+                                )}
+                                {view.installed_at && (
+                                  <span className="text-muted-foreground text-xs">
+                                    installed{" "}
+                                    {humanReadableDateTime(view.installed_at)}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-muted-foreground mt-1 truncate font-mono text-xs">
+                                {view.install_command}
+                              </p>
                             </div>
                             {installing ? (
                               <span className="text-muted-foreground flex items-center gap-1 text-xs">
@@ -357,25 +369,30 @@ export function DatabasesPanel({
                             key={view.key}
                             className="flex flex-wrap items-center justify-between gap-2 text-sm"
                           >
-                            <div className="flex min-w-0 flex-wrap items-center gap-2">
-                              {showVersion && (
-                                <span className="text-muted-foreground">
-                                  v{view.version}
-                                </span>
-                              )}
-                              <Badge variant={STATUS_VARIANT[view.status]}>
-                                {STATUS_LABEL[view.status]}
-                              </Badge>
-                              {size && (
-                                <span className="text-muted-foreground text-xs">
-                                  {size}
-                                </span>
-                              )}
-                              {view.error && (
-                                <span className="text-destructive truncate text-xs">
-                                  {view.error}
-                                </span>
-                              )}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {showVersion && (
+                                  <span className="text-muted-foreground">
+                                    v{view.version}
+                                  </span>
+                                )}
+                                <Badge variant={STATUS_VARIANT[view.status]}>
+                                  {STATUS_LABEL[view.status]}
+                                </Badge>
+                                {size && (
+                                  <span className="text-muted-foreground text-xs">
+                                    {size}
+                                  </span>
+                                )}
+                                {view.error && (
+                                  <span className="text-destructive truncate text-xs">
+                                    {view.error}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-muted-foreground mt-1 truncate font-mono text-xs">
+                                {view.install_command}
+                              </p>
                             </div>
                             {installing ? (
                               <span className="text-muted-foreground flex items-center gap-1 text-xs">
