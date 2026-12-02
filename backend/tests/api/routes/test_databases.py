@@ -38,6 +38,7 @@ from app.models import (
     DataInstallRequest,
     InstallVar,
     Tool,
+    ToolDatabase,
     ToolDatabaseAttach,
     ToolDatabaseUpdate,
     ToolStatus,
@@ -541,6 +542,26 @@ def test_uninstall_deletes_a_rolling_version(
     assert db.get(DatabaseVersion, version.id) is None
     assert not path.exists()
     assert "uninstalled and deleted" in message.message
+
+
+def test_uninstall_a_rolling_version_clears_a_pinned_default(
+    db: Session,
+) -> None:
+    database = _database(db, f"db-{random_lower_string()}")
+    version = _version(db, database)
+    version.status = DatabaseStatus.installed
+    db.add(version)
+    db.commit()
+    tool = _tool(db)
+    _attach(db, tool, database, default_version_id=version.id)
+    attachment = db.exec(
+        select(ToolDatabase).where(ToolDatabase.tool_id == tool.id)
+    ).one()
+
+    uninstall_database_version(database.id, version.id, session=db)
+
+    db.refresh(attachment)
+    assert attachment.default_version_id is None
 
 
 def test_uninstall_deletes_a_rolling_version_that_is_not_installed(
