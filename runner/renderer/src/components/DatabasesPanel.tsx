@@ -207,9 +207,15 @@ export function DatabasesPanel({
             // One pending version needs no chip: the section says what it is.
             const showVersion = group.versions.length > 1
             // Updating is a database action, not a per-version one: it builds
-            // from the mounted default, or the first installed version.
+            // from the mounted default, or the first installed version. A
+            // rolling database with nothing installed updates from the pack
+            // prompt, which is the "fetch current data" action.
+            const rollingPrompt = rolling ? available[0] : undefined
             const updateView =
-              installed.find((view) => view.is_default) ?? installed[0]
+              installed.find((view) => view.is_default) ??
+              installed[0] ??
+              rollingPrompt
+            const updateMode = installed.length > 0 ? "update" : "install"
             return (
               <div
                 key={`${group.mount}-${group.name}`}
@@ -246,13 +252,13 @@ export function DatabasesPanel({
                       className="ml-auto"
                       disabled={blocked}
                       onClick={() => {
-                        setInstallTarget({ view: updateView, mode: "update" })
+                        setInstallTarget({ view: updateView, mode: updateMode })
                         setValues({})
                         setCreateNew(true)
                         setNewVersion("")
                       }}
                     >
-                      Update…
+                      {rolling ? "Update to latest" : "Update…"}
                     </Button>
                   )}
                 </div>
@@ -327,7 +333,7 @@ export function DatabasesPanel({
                   )}
                 </div>
 
-                {available.length > 0 && (
+                {!rolling && available.length > 0 && (
                   <div className="border-t px-3 py-2">
                     <p className="text-muted-foreground mb-1 text-[11px] font-medium tracking-wide uppercase">
                       Available in the pack
