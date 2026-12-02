@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AddToolDialog } from "./AddToolDialog";
 import { PortalToolDialog } from "./PortalToolDialog";
+import { SettingsDialog } from "./SettingsDialog";
 import { ToolImage, useToolImages } from "./ToolImage";
 
 type ToolEntry = {
@@ -58,13 +59,10 @@ function readWidth(): number {
 export function ToolSidebar({
   activeToolId,
   beforeOpen,
-  onOpenSettings,
 }: {
   activeToolId?: string | null;
   /** Asked before a tool is opened; false leaves the click to the caller. */
   beforeOpen?: (toolId: string) => boolean | Promise<boolean>;
-  /** Opens the app's global settings; omitted where there is nothing to open. */
-  onOpenSettings?: () => void;
 }) {
   const bridge = window.cpgRunner;
   const images = useToolImages();
@@ -100,6 +98,7 @@ export function ToolSidebar({
   };
   const [tools, setTools] = useState<ToolEntry[]>([]);
   const [addOpen, setAddOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [portalTarget, setPortalTarget] = useState<{
     name: string;
     version: string;
@@ -307,20 +306,21 @@ export function ToolSidebar({
             <Plus />
             {!collapsed && "Add tool"}
           </Button>
-          {onOpenSettings && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              title="Settings"
-              aria-label="Settings"
-              onClick={onOpenSettings}
-            >
-              <Settings />
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn(collapsed && "w-full justify-center")}
+            title="Settings"
+            aria-label="Settings"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings />
+          </Button>
         </div>
       </div>
+
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
 
       <AddToolDialog
         open={addOpen}

@@ -1,5 +1,6 @@
 import {
   ChevronDown,
+  CircleAlert,
   Download,
   EllipsisVertical,
   ExternalLink,
@@ -13,7 +14,7 @@ import RenderMarkdown from "@/components/Common/Markdown";
 import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog";
 import ToolRunForm from "@/components/Tools/ToolRunForm";
 import { ToolSettings } from "@/components/Tools/ToolSettings";
-import { ToolTabs } from "@/components/Tools/ToolTabs";
+import { ToolTabs, type ToolTab } from "@/components/Tools/ToolTabs";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -43,7 +44,6 @@ import {
   RunDatabaseSelect,
   type RunDatabaseGroup,
 } from "./components/RunDatabaseSelect";
-import { SettingsDialog } from "./components/SettingsDialog";
 import { ToolHeading } from "./components/ToolHeading";
 import { placeholderImage, useToolImages } from "./components/ToolImage";
 import { ToolSidebar } from "./components/ToolSidebar";
@@ -127,7 +127,6 @@ function readAsideWidth(): number {
 
 export function ToolPage({ toolId }: { toolId: string }) {
   const navigate = useNavigate();
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [tool, setTool] = useState<ToolConfig | null>(null);
   const [status, setStatus] = useState<StatusPayload | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -150,6 +149,8 @@ export function ToolPage({ toolId }: { toolId: string }) {
   const [installDismissed, setInstallDismissed] = useState(false);
   const [runName, setRunName] = useState("");
   const [descriptionOpen, setDescriptionOpen] = useState(false);
+  // The selected tool tab, so the run settings' warning can link to Databases.
+  const [activeTab, setActiveTab] = useState<ToolTab>("configure");
   const images = useToolImages();
   const [rerunRun, setRerunRun] = useState<RunRecord | null>(null);
   const [asideWidth, setAsideWidth] = useState(readAsideWidth);
@@ -265,6 +266,8 @@ export function ToolPage({ toolId }: { toolId: string }) {
     setRerunChecked(true);
     setForcedDoctor(null);
     setDescriptionOpen(false);
+    // Each tool opens on Configure; another tool may have no Databases tab.
+    setActiveTab("configure");
     setLoadError(null);
     // A tool the user left and came back to paints at once from its last
     // snapshot; loadAll below refreshes it in the background. A first visit
@@ -567,15 +570,19 @@ export function ToolPage({ toolId }: { toolId: string }) {
       ? tool.max_cpus
       : null;
 
+  // A pack that attaches no databases has nothing to show, so the tab goes
+  // away; an older sidecar reports no count and keeps it.
+  const hasDatabasesTab = status.databases.count !== 0;
+  const missingDatabases = status.databases.required_missing;
+  const shownTab =
+    activeTab === "databases" && !hasDatabasesTab ? "configure" : activeTab;
+
   return (
     <div
       className="flex h-full"
       style={{ "--aside-w": `${asideWidth}px` } as React.CSSProperties}
     >
-      <ToolSidebar
-        activeToolId={toolId}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
+      <ToolSidebar activeToolId={toolId} />
 
       {/* A new tool starts with its own params and a fresh form: its values,
           the rerun prefill and the picked CPUs all belong to one tool. */}
@@ -750,12 +757,12 @@ export function ToolPage({ toolId }: { toolId: string }) {
                   <ToolTabs
                     tool={tool}
                     environment={environment}
+                    tab={shownTab}
+                    onTabChange={setActiveTab}
+                    missingDatabases={missingDatabases}
                     onOpenExternal={(url) => void openExternal(url)}
                     databases={
-                      // A tool whose pack attaches no databases has nothing to
-                      // show, so it keeps the three-tab layout. An older
-                      // sidecar reports no count: keep the tab then.
-                      status.databases.count === 0 ? undefined : (
+                      hasDatabasesTab ? (
                         <DatabasesPanel
                           status={status}
                           onChanged={() => {
@@ -763,7 +770,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
                             void refreshDatabases();
                           }}
                         />
-                      )
+                      ) : undefined
                     }
                     configure={
                       <>
@@ -810,10 +817,6 @@ export function ToolPage({ toolId }: { toolId: string }) {
                     alt="CPG"
                     className="h-14 w-auto shrink-0"
                   />
-                  <SettingsDialog
-                    open={settingsOpen}
-                    onOpenChange={setSettingsOpen}
-                  />
                 </div>
                 <h2 className="mb-3 text-lg font-semibold">Run settings</h2>
                 <div className="grid gap-6 [&>*]:min-w-0">
@@ -829,11 +832,28 @@ export function ToolPage({ toolId }: { toolId: string }) {
                 </div>
               </div>
               <div className="bg-background shrink-0 border-t px-6 py-3">
-                {status.databases.required_missing.length > 0 && (
-                  <p className="text-destructive mb-2 text-sm">
-                    Install the required database(s):{" "}
-                    {status.databases.required_missing.join(", ")}
-                  </p>
+                {missingDatabases.length > 0 && (
+                  <div
+                    role="alert"
+                    className="text-destructive mb-2 flex items-start gap-1.5 text-sm"
+                  >
+                    <CircleAlert
+                      className="mt-0.5 size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <p>
+                      {missingDatabases.length === 1
+                        ? `This tool cannot run until its required database "${missingDatabases[0]}" is installed.`
+                        : `This tool cannot run until its required databases (${missingDatabases.join(", ")}) are installed.`}{" "}
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("databases")}
+                        className="font-medium underline underline-offset-2 hover:no-underline"
+                      >
+                        Install in Databases
+                      </button>
+                    </p>
+                  </div>
                 )}
                 {blockedReason && !doctorReady && (
                   <p className="text-muted-foreground mb-2 text-sm">

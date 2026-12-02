@@ -173,7 +173,8 @@ export function InstallDialog({
   const [cancelled, setCancelled] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [databases, setDatabases] = useState<DatabaseView[]>([])
-  // Keys the user chose to install; required ones are always in here.
+  // Keys the user chose to install. A required database preselects its default
+  // version, which the user may change or clear.
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [values, setValues] = useState<Record<string, Record<string, string>>>(
     {},
@@ -242,10 +243,23 @@ export function InstallDialog({
       .then((payload) => {
         if (!live) return
         setDatabases(payload.databases)
+        // Preselect each required database's default version, unless this
+        // machine already has a version of it: the requirement is met then,
+        // and a rolling database would fetch its data again.
+        const installedMounts = new Set(
+          payload.databases
+            .filter((view) => view.status === "installed")
+            .map((view) => view.mount_name),
+        )
         setSelected(
           new Set(
             payload.databases
-              .filter((view) => view.required)
+              .filter(
+                (view) =>
+                  view.required &&
+                  view.is_default &&
+                  !installedMounts.has(view.mount_name),
+              )
               .map((view) => view.key),
           ),
         )
@@ -339,12 +353,13 @@ export function InstallDialog({
             <div className="mb-4">
               <h3 className="mb-1 text-sm font-semibold">Databases</h3>
               <p className="text-muted-foreground mb-2 text-xs">
-                Required databases are installed with the tool. Optional ones
-                can be added later from the Databases panel.
+                A required database's default version is preselected; pick
+                another version or uncheck it to install it later from the
+                Databases panel.
               </p>
               <div className="grid gap-2">
                 {databases.map((view) => {
-                  const checked = view.required || selected.has(view.key)
+                  const checked = selected.has(view.key)
                   const size = view.size_bytes
                   return (
                     <div key={view.key} className="rounded border p-2">
@@ -352,7 +367,7 @@ export function InstallDialog({
                         <Checkbox
                           id={`install-db-${view.key}`}
                           checked={checked}
-                          disabled={view.required || working || installing}
+                          disabled={working || installing}
                           onCheckedChange={(next) => {
                             setSelected((previous) => {
                               const updated = new Set(previous)
@@ -367,7 +382,9 @@ export function InstallDialog({
                           className="flex-1 text-sm"
                         >
                           {view.database.name} v{view.version}
-                          {view.required ? " (required)" : ""}
+                          {view.required && view.is_default
+                            ? " (required)"
+                            : ""}
                         </label>
                         {size ? (
                           <span className="text-muted-foreground text-xs">

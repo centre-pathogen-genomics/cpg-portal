@@ -384,14 +384,15 @@ export function DatabasesPanel({
                     <div className="grid gap-1">
                       {available.map((view) => {
                         const size = sizeLabel(view)
-                        // A tool install runs its databases after the
-                        // environment, so a required row still missing is
-                        // part of the install in progress.
+                        // A tool install runs each required database's
+                        // default version after the environment, so a required
+                        // default still missing is part of the install.
                         const installing =
                           busy === view.key ||
                           view.status === "installing" ||
                           (status.installing &&
                             view.required &&
+                            view.is_default &&
                             view.status === "uninstalled")
                         return (
                           <div key={view.key} className="text-sm">

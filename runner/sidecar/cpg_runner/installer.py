@@ -125,9 +125,17 @@ class Installer:
     def start(
         self, databases: list[tuple[str, dict[str, str]]] | None = None
     ) -> str:
-        """Install the tool; ``databases=None`` installs every required entry."""
+        """Install the tool; ``databases=None`` installs each required
+        database's default version, leaving the choice to the user otherwise.
+        """
         selection = (
-            [(view.key, {}) for view in self.databases.views() if view.required]
+            [
+                (view.key, {})
+                for view in self.databases.views()
+                if view.required
+                and view.is_default
+                and view.status != "installed"
+            ]
             if databases is None
             else list(databases)
         )

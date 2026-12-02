@@ -241,7 +241,8 @@ def test_the_installer_installs_the_selected_databases(tmp_path):
         databases=store,
     )
 
-    # No selection means every required entry, and only those.
+    # No selection means each required database's default version, and only
+    # those.
     installer.start()
     wait_for(lambda: installer.state == "installed")
 
@@ -252,6 +253,28 @@ def test_the_installer_installs_the_selected_databases(tmp_path):
     assert docker.run_args[0][docker.run_args[0].index("--name") + 1] == (
         "cpg-runner-data-tool-1"
     )
+
+
+def test_the_installer_installs_only_the_default_version(tmp_path):
+    """A required database may offer several versions; the tool gets the
+    pack's default, and the user can install another later."""
+    store = make_databases(
+        tmp_path, entries=[make_database(versions=["1", "2"])]
+    )
+    tool = make_tool()
+    installer = Installer(
+        resources=Resources(tool=tool, runner=make_runner()),
+        docker=DataDocker(),
+        doctor=FakeDoctor(),
+        store=_state(tmp_path, tool),
+        databases=store,
+    )
+
+    installer.start()
+    wait_for(lambda: installer.state == "installed")
+
+    statuses = {view.key: view.status for view in store.views()}
+    assert statuses == {"mlst@1": "uninstalled", "mlst@2": "installed"}
 
 
 def test_a_run_mounts_and_renders_its_database(tmp_path):

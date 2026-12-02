@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import {
   BookOpen,
+  CircleAlert,
   Database,
   ExternalLink,
   Info,
@@ -234,6 +235,12 @@ function ReadmeBadges({
   )
 }
 
+export type ToolTab =
+  | "configure"
+  | "documentation"
+  | "details"
+  | "databases"
+
 /**
  * The tool page's tabs — Configure, Documentation, Details, and Databases when
  * the host has them — as one shared component, so the desktop app and the
@@ -248,6 +255,9 @@ export function ToolTabs({
   databases,
   onOpenExternal,
   defaultTab = "configure",
+  tab,
+  onTabChange,
+  missingDatabases = [],
   environment,
 }: {
   tool: ToolTabsTool
@@ -257,7 +267,12 @@ export function ToolTabs({
   databases?: ReactNode
   /** Opens a link in the host's preferred way; defaults to an <a> tag. */
   onOpenExternal?: (url: string) => void
-  defaultTab?: "configure" | "documentation" | "details" | "databases"
+  defaultTab?: ToolTab
+  /** The selected tab, when the host drives it (e.g. from a warning link). */
+  tab?: ToolTab
+  onTabChange?: (tab: ToolTab) => void
+  /** Required mounts with no installed version; flags the Databases tab. */
+  missingDatabases?: string[]
   /** The tool's environment.yml, when the host can provide it. */
   environment?: string | null
 }) {
@@ -266,26 +281,43 @@ export function ToolTabs({
     !!tool.explanation_of_results_markdown ||
     !!tool.description ||
     (tool.badges?.length ?? 0) > 0
+  // The tab row is icon-only until its labels fit, which depends on the
+  // runner's content column, not the window: the sidebar and run settings
+  // take fixed widths. Four labels need ~525px, three ~390px, and the
+  // thresholds leave room for wider platform fonts. Labels stay in the
+  // accessibility tree at every width.
+  const labelClass = databases
+    ? "sr-only @min-[560px]:not-sr-only"
+    : "sr-only @min-[410px]:not-sr-only"
+  const missingDatabase = missingDatabases.length > 0
   return (
-    <Tabs defaultValue={defaultTab} className="w-full">
-      <TabsList variant="line" className="w-full justify-start gap-5">
+    <Tabs
+      value={tab}
+      defaultValue={tab === undefined ? defaultTab : undefined}
+      onValueChange={(value) => onTabChange?.(value as ToolTab)}
+      className="w-full"
+    >
+      <TabsList
+        variant="line"
+        className="@container w-full justify-start gap-5"
+      >
         <TabsTrigger value="configure">
           <SlidersHorizontal />
-          Configure
+          <span className={labelClass}>Configure</span>
         </TabsTrigger>
         <TabsTrigger
           value="documentation"
           className="data-[state=inactive]:text-muted-foreground/55 data-[state=inactive]:[&_svg]:size-3.5"
         >
           <BookOpen />
-          Documentation
+          <span className={labelClass}>Documentation</span>
         </TabsTrigger>
         <TabsTrigger
           value="details"
           className="data-[state=inactive]:text-muted-foreground/55 data-[state=inactive]:[&_svg]:size-3.5"
         >
           <Info />
-          Details
+          <span className={labelClass}>Details</span>
         </TabsTrigger>
         {databases && (
           <TabsTrigger
@@ -293,7 +325,14 @@ export function ToolTabs({
             className="data-[state=inactive]:text-muted-foreground/55 data-[state=inactive]:[&_svg]:size-3.5"
           >
             <Database />
-            Databases
+            <span className={labelClass}>Databases</span>
+            {missingDatabase && (
+              <CircleAlert
+                className="text-destructive"
+                role="img"
+                aria-label="A required database is not installed"
+              />
+            )}
           </TabsTrigger>
         )}
       </TabsList>
