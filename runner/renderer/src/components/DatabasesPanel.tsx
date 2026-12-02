@@ -1,4 +1,4 @@
-import { EllipsisVertical, LoaderCircle } from "lucide-react"
+import { LoaderCircle } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog"
@@ -19,13 +19,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { api, errorMessage } from "../api"
@@ -314,38 +307,18 @@ export function DatabasesPanel({
                                 Installing
                               </span>
                             ) : (
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button
-                                    type="button"
-                                    size="icon-sm"
-                                    variant="ghost"
-                                    disabled={blocked}
-                                    aria-label={`Actions for v${view.version}`}
-                                  >
-                                    <EllipsisVertical className="size-4" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  {!view.is_default && (
-                                    <DropdownMenuItem
-                                      onSelect={() => void makeDefault(view)}
-                                    >
-                                      Make default
-                                    </DropdownMenuItem>
-                                  )}
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem
-                                    variant="destructive"
-                                    onSelect={() => setUninstallTarget(view)}
-                                  >
-                                    {view.local &&
-                                    view.database.versioning === "rolling"
-                                      ? "Uninstall and delete"
-                                      : "Uninstall"}
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                disabled={blocked}
+                                onClick={() => setUninstallTarget(view)}
+                              >
+                                {view.local &&
+                                view.database.versioning === "rolling"
+                                  ? "Uninstall and delete"
+                                  : "Uninstall"}
+                              </Button>
                             )}
                           </div>
                         )
