@@ -8,9 +8,7 @@ import { TabeeException } from "@tabee/protocol"
 import { useMemo, useRef, useState } from "react"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
-import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
-import { hasPermission } from "@/lib/permissions"
 import trakkaLogoLight from "/assets/images/trakka_logo_small.svg"
 import trakkaLogoDark from "/assets/images/trakka_logo_small_dark.svg"
 
@@ -21,15 +19,9 @@ interface SendNewickToTrakkaButtonProps {
   newick: string
 }
 
-const SendNewickToTrakkaButton = (props: SendNewickToTrakkaButtonProps) => {
-  const { user } = useAuth()
-
-  if (!hasPermission(user, "trakka:send")) return null
-
-  return <TrakkaSender {...props} />
-}
-
-const TrakkaSender = ({ newick }: SendNewickToTrakkaButtonProps) => {
+const SendNewickToTrakkaButton = ({
+  newick,
+}: SendNewickToTrakkaButtonProps) => {
   // The bridge is created once, so its export adapter reads the tree through a
   // ref instead of capturing the content from the first render.
   const newickRef = useRef(newick)

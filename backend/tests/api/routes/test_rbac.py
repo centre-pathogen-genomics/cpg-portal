@@ -68,7 +68,7 @@ def test_permission_catalog_lists_enforced_permissions(
     permissions = {
         permission["name"]: permission["description"] for permission in response.json()
     }
-    assert {"rbac:read", "rbac:create", "trakka:send", "files:delete"} <= set(
+    assert {"rbac:read", "rbac:create", "runner:download", "files:delete"} <= set(
         permissions
     )
     # The local runner is a portal-only gate: its permission belongs to no
@@ -77,9 +77,7 @@ def test_permission_catalog_lists_enforced_permissions(
         permissions["runner:download"]
         == "Use the local runner: the app and its tool packs"
     )
-    # Static permissions keep their hand-written description...
-    assert permissions["trakka:send"] == "Send Newick trees to Trakka"
-    # ...while route permissions name each enforcing endpoint and its docstring.
+    # Route permissions name each enforcing endpoint and its docstring.
     assert "read_files: Retrieve saved files." in permissions["files:read"]
     assert "read_file: Retrieve file metadata." in permissions["files:read"]
     # The UI shows only the first sentence of an entry until it is hovered, but

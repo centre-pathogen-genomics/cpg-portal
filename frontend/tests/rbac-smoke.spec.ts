@@ -21,7 +21,7 @@ test("rbac page renders and role lifecycle works", async ({ page }) => {
 
   await page.getByRole("tab", { name: "Permissions" }).click()
   await expect(
-    page.getByText("trakka:send", { exact: true }).first(),
+    page.getByText("runner:download", { exact: true }).first(),
   ).toBeVisible()
   const permissionChip = page.getByText(
     "copy_file: Copy a file (or pair) the user has access to into their own saved files.",
@@ -47,9 +47,9 @@ test("rbac page renders and role lifecycle works", async ({ page }) => {
   await dialog.getByLabel("Description").fill("Created by the smoke test")
   await dialog.getByRole("combobox", { name: "Permissions" }).click()
   await expect(
-    page.getByRole("option", { name: /Send Newick trees to Trakka/ }),
+    page.getByRole("option", { name: /Use the local runner/ }),
   ).toBeVisible()
-  await page.getByRole("option", { name: "trakka:send" }).click()
+  await page.getByRole("option", { name: "runner:download" }).click()
   await page.keyboard.press("Escape")
   await dialog.getByRole("button", { name: "Create role" }).click()
 
