@@ -35,9 +35,9 @@ storage, so a reload still reaches the API after `?api=` leaves the address bar.
 
 State lives in `runner/.dev/userdata`, so a dev session never sees or touches the
 tools installed in the real app (`~/Library/Application Support/cpg-runner`).
-A dev session starts on the first-run screen: import a pack by downloading one
-from a tool page and dropping it on the window (or Add tool), or open a pack at
-startup:
+A dev session starts on the first-run screen: add a tool with its "Add tool
+from file system" button or by dropping a `.cpgpack` on the window, or open a
+pack at startup:
 
 ```bash
 CPG_RUNNER_DEV_PACK=/path/to/tool.cpgpack bash runner/scripts/dev.sh
