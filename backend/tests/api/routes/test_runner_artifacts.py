@@ -384,6 +384,51 @@ def test_pack_carries_reference_data_definitions(
     assert "hunter2" not in serialized
 
 
+def test_pack_omits_rolling_versions(
+    client: TestClient,
+    db: Session,
+    superuser_token_headers: dict[str, str],
+    _artifacts: Path,
+) -> None:
+    """A rolling snapshot is a portal artifact, not a definition to install."""
+    tool = _create_tool(db=db, name=_tool_name("packrolling"), conda_env=None)
+    database = Database(
+        name=_tool_name("rollingdb"),
+        install_command="fetch-current-db {{ dest }}",
+        versioning=Versioning.rolling,
+    )
+    db.add(database)
+    db.commit()
+    db.refresh(database)
+    db.add(
+        DatabaseVersion(
+            database_id=database.id,
+            version="20260101.120000",
+            install_command="fetch-current-db {{ dest }}",
+            path="/srv/data/rolling.tar",
+            content_sha256="c" * 64,
+        )
+    )
+    db.add(
+        ToolDatabase(
+            tool_id=tool.id,
+            name="live",
+            database_id=database.id,
+            required=True,
+        )
+    )
+    db.commit()
+
+    response = _pack(client, headers=superuser_token_headers, name=tool.name)
+
+    assert response.status_code == 200, response.text
+    (entry,) = response.json()["data"]
+    assert entry["database"]["versioning"] == "rolling"
+    assert entry["versions"] == []
+    assert entry["default_version"] is None
+    assert "20260101.120000" not in json.dumps(entry)
+
+
 def test_pack_carries_the_tools_network_choice(
     client: TestClient,
     db: Session,

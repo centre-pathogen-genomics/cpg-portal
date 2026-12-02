@@ -164,6 +164,10 @@ Administrators manage the lifecycle as follows:
 }
 ```
 
+A **rolling** database carries `"versions": []` and `"default_version": null`:
+its portal snapshots are artifacts, not installable definitions, so the runner
+fetches current data and dates it locally instead.
+
 `install_vars` entries are public install variable specs: a secret default is
 replaced by `default_set`, never sent. A pack never contains bytes, artifact
 paths, version ids or install state. A tool without database attachments
@@ -222,8 +226,8 @@ failure is retried.
   version dated at install time (`YYYYMMDD.HHMMSS`, incremented on collision).
   The old versions stay installed and attached; the new one becomes the
   mount's default only after it publishes, so a failed fetch changes nothing.
-  Until the first local install, the pack's versions collapse to one
-  installable prompt per mount.
+  The pack carries no rolling versions at all; until the first local install
+  the runner offers one "update to latest" prompt per mount.
 
 **Updating.** Updating with `create_new: false` re-installs the same
 `name@version` in place, replacing shared bytes for every tool that mounts it.

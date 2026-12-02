@@ -394,12 +394,12 @@ def test_the_api_update_installs_a_new_dated_version_for_a_rolling_database(
     )
     client = _client(tmp_path, store)
     installed = client.post(
-        "/api/data/mlst@1/install", json={}, headers=HEADERS
+        "/api/data/mlst@latest/install", json={}, headers=HEADERS
     )
     assert installed.status_code == 200, installed.text
     first = installed.json()
-    assert first["key"] != "mlst@1"
-    assert first["version"] != "1"
+    assert first["key"] != "mlst@latest"
+    assert first["version"] != "latest"
     assert first["local"] is True
     assert first["is_default"] is True
 
@@ -493,20 +493,21 @@ def test_a_rolling_database_installs_as_a_dated_version(tmp_path):
         version="20261129.055233", versioning="rolling"
     )
     store = make_databases(tmp_path, entries=[entry])
-    # The pack's dated versions are history: one prompt stands in.
+    # A rolling database's versions are portal artifacts, not definitions: the
+    # runner only carries one "fetch current data" prompt.
     assert [(view.key, view.status) for view in store.views()] == [
-        ("mlst@20261129.055233", "uninstalled")
+        ("mlst@latest", "uninstalled")
     ]
 
     client = _client(tmp_path, store)
     installed = client.post(
-        "/api/data/mlst%4020261129.055233/install",
+        "/api/data/mlst@latest/install",
         json={},
         headers=HEADERS,
     )
     assert installed.status_code == 200, installed.text
     view = installed.json()
-    assert view["key"] != "mlst@20261129.055233"
+    assert view["key"] != "mlst@latest"
     assert view["local"] is True
     assert view["is_default"] is True
     assert view["status"] == "installed"
@@ -517,7 +518,7 @@ def test_a_rolling_database_installs_as_a_dated_version(tmp_path):
     assert [entry.key for entry in reloaded.views()] == [view["key"]]
 
 
-def test_rolling_pack_versions_collapse_to_one_prompt(tmp_path):
+def test_rolling_pack_versions_are_ignored(tmp_path):
     entry = make_database(
         versions=["20261129.055233", "20261130.002800"],
         default_version="20261130.002800",
@@ -526,7 +527,7 @@ def test_rolling_pack_versions_collapse_to_one_prompt(tmp_path):
     store = make_databases(tmp_path, entries=[entry])
 
     assert [(view.key, view.is_default) for view in store.views()] == [
-        ("mlst@20261130.002800", True)
+        ("mlst@latest", True)
     ]
 
 
@@ -555,7 +556,7 @@ def test_uninstalling_a_rolling_snapshot_removes_it_and_restores_the_prompt(
             )
         ],
     )
-    _install(store, "mlst@20260101.000000")
+    _install(store, "mlst@latest")
     snapshot = next(view for view in store.views() if view.local)
     artifacts = tmp_path / "databases" / "artifacts"
 
@@ -565,11 +566,11 @@ def test_uninstalling_a_rolling_snapshot_removes_it_and_restores_the_prompt(
     # The snapshot is gone, not left as an uninstalled row; the pack prompt is
     # back as the fresh "install current data" action.
     assert snapshot.key not in views
-    assert views == {"mlst@20260101.000000": "uninstalled"}
+    assert views == {"mlst@latest": "uninstalled"}
     assert not (artifacts / hash_key(snapshot.key)).exists()
 
     replacement = store.install_new_version(
-        "mlst@20260101.000000",
+        "mlst@latest",
         {},
         version="20260102.000000",
         docker=DataDocker(),

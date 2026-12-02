@@ -371,17 +371,16 @@ class DatabaseStore:
 
     @staticmethod
     def _prompt_versions(entry: PackDatabase) -> list[VersionDefinition]:
-        """The one version a rolling database offers before its first install.
+        """The one "fetch current data" prompt a rolling database offers.
 
-        A rolling database may have no versions at all; it still needs a row so
-        its install action is reachable, so a placeholder carries the install
-        command. Installing it always produces a dated local version.
+        A rolling database's versions are portal artifacts, not installable
+        definitions, so the pack does not carry them. The runner needs one row
+        for its install action; installing it always produces a dated local
+        version.
         """
-        if entry.versions:
-            return entry.versions
         return [
             VersionDefinition(
-                version=entry.default_version or "latest",
+                version="latest",
                 install_command=entry.database.install_command,
                 install_vars=entry.database.install_vars,
                 size_bytes=entry.database.size_bytes,

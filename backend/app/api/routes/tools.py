@@ -687,19 +687,32 @@ def _pack_data(session: Session, tool: ToolPublic) -> list[dict[str, Any]]:
     for row in _tool_databases_public(session, tool.id, include_definition=True):
         if row.database is None:
             continue
-        versions = [
-            {
-                "version": version.version,
-                "install_command": version.install_command,
-                "install_vars": [
-                    var.model_dump(mode="json") for var in version.install_vars or []
-                ],
-                "size_bytes": version.size_bytes,
-            }
-            for version in row.versions
-        ]
-        default_version = row.default_version
-        if default_version is None and row.resolved_version_id is not None:
+        # A rolling database's versions are portal artifacts, not definitions:
+        # the runner fetches current data and dates it locally, so sending the
+        # portal's snapshot labels would only offer bytes it cannot use.
+        rolling = str(row.database.versioning) == "rolling"
+        versions = (
+            []
+            if rolling
+            else [
+                {
+                    "version": version.version,
+                    "install_command": version.install_command,
+                    "install_vars": [
+                        var.model_dump(mode="json")
+                        for var in version.install_vars or []
+                    ],
+                    "size_bytes": version.size_bytes,
+                }
+                for version in row.versions
+            ]
+        )
+        default_version = None if rolling else row.default_version
+        if (
+            not rolling
+            and default_version is None
+            and row.resolved_version_id is not None
+        ):
             default_version = next(
                 (
                     version.version
@@ -708,7 +721,7 @@ def _pack_data(session: Session, tool: ToolPublic) -> list[dict[str, Any]]:
                 ),
                 None,
             )
-        if default_version is None and row.versions:
+        if not rolling and default_version is None and row.versions:
             default_version = row.versions[0].version
         entries.append(
             {
