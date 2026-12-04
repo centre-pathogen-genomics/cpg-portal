@@ -986,6 +986,38 @@ class RunRecord(SQLModel, table=True):
     status: RunStatus = Field(sa_column=Column(Enum(RunStatus)))
     cpus: int | None = Field(default=None, nullable=True)
     params: dict | None = Field(default_factory=dict, sa_column=Column(JSON))
+    # Copied from the run so the analytics do not depend on the run still
+    # existing: a user may delete their runs at any time.
+    name: str | None = Field(default=None, nullable=True)
+    tags: list[str] | None = Field(default_factory=list, sa_column=Column(JSON))
+    # The database artifacts the run mounted. Copied so provenance survives the
+    # run, the tool and the database version, like the facts above.
+    data: list[dict[str, object]] | None = Field(
+        default_factory=list, sa_column=Column(JSON)
+    )
+    # One entry per input file the run actually used: id, size, type. The file
+    # rows (and the run) may be deleted later; this keeps the identity and
+    # metadata of what was analysed.
+    input_files: list[dict[str, object]] | None = Field(
+        default_factory=list, sa_column=Column(JSON)
+    )
+    # The ids each file parameter was given, as picked (groups included), so a
+    # rerun/provenance query does not have to reverse `params` filenames.
+    param_files: dict[str, object] | None = Field(
+        default_factory=dict, sa_column=Column(JSON)
+    )
+    n_input_files: int = Field(default=0, nullable=False)
+    input_bytes: int | None = Field(default=None, nullable=True)
+    input_file_types: list[str] | None = Field(
+        default_factory=list, sa_column=Column(JSON)
+    )
+    # Wall clock from started_at to finished_at, in seconds. Written by
+    # record_run rather than generated, so a later definition change does not
+    # rewrite the table under a lock.
+    duration_seconds: float | None = Field(default=None, nullable=True)
+    # Which projection wrote the fact columns. A future extractor can re-run
+    # over rows below its version without losing the raw params.
+    facts_version: int = Field(default=0, nullable=False)
     created_at: datetime = Field(
         default_factory=_utcnow_naive, nullable=False, index=True
     )
