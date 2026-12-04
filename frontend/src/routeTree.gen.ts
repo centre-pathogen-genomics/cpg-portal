@@ -24,10 +24,13 @@ import { Route as LayoutRbacRouteImport } from './routes/_layout/rbac'
 import { Route as LayoutAdminRouteImport } from './routes/_layout/admin'
 import { Route as LayoutRunsIndexRouteImport } from './routes/_layout/runs/index'
 import { Route as LayoutFilesIndexRouteImport } from './routes/_layout/files/index'
+import { Route as LayoutAdminIndexRouteImport } from './routes/_layout/admin.index'
 import { Route as LayoutToolsNameRouteImport } from './routes/_layout/tools/$name'
 import { Route as LayoutSearchQueryRouteImport } from './routes/_layout/search/$query'
 import { Route as LayoutRunsRunidRouteImport } from './routes/_layout/runs/$runid'
 import { Route as LayoutFilesFileIdRouteImport } from './routes/_layout/files/$fileId'
+import { Route as LayoutAdminUsersRouteImport } from './routes/_layout/admin.users'
+import { Route as LayoutAdminOperationsRouteImport } from './routes/_layout/admin.operations'
 import { Route as LayoutToolsNameEditRouteImport } from './routes/_layout/tools/$name_.edit'
 
 const StreamRoute = StreamRouteImport.update({
@@ -104,6 +107,11 @@ const LayoutFilesIndexRoute = LayoutFilesIndexRouteImport.update({
   path: '/files/',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutAdminIndexRoute = LayoutAdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => LayoutAdminRoute,
+} as any)
 const LayoutToolsNameRoute = LayoutToolsNameRouteImport.update({
   id: '/tools/$name',
   path: '/tools/$name',
@@ -124,6 +132,16 @@ const LayoutFilesFileIdRoute = LayoutFilesFileIdRouteImport.update({
   path: '/files/$fileId',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutAdminUsersRoute = LayoutAdminUsersRouteImport.update({
+  id: '/users',
+  path: '/users',
+  getParentRoute: () => LayoutAdminRoute,
+} as any)
+const LayoutAdminOperationsRoute = LayoutAdminOperationsRouteImport.update({
+  id: '/operations',
+  path: '/operations',
+  getParentRoute: () => LayoutAdminRoute,
+} as any)
 const LayoutToolsNameEditRoute = LayoutToolsNameEditRouteImport.update({
   id: '/tools/$name_/edit',
   path: '/tools/$name/edit',
@@ -140,13 +158,16 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/stream': typeof StreamRoute
-  '/admin': typeof LayoutAdminRoute
+  '/admin': typeof LayoutAdminRouteWithChildren
   '/rbac': typeof LayoutRbacRoute
   '/settings': typeof LayoutSettingsRoute
+  '/admin/operations': typeof LayoutAdminOperationsRoute
+  '/admin/users': typeof LayoutAdminUsersRoute
   '/files/$fileId': typeof LayoutFilesFileIdRoute
   '/runs/$runid': typeof LayoutRunsRunidRoute
   '/search/$query': typeof LayoutSearchQueryRoute
   '/tools/$name': typeof LayoutToolsNameRoute
+  '/admin/': typeof LayoutAdminIndexRoute
   '/files/': typeof LayoutFilesIndexRoute
   '/runs/': typeof LayoutRunsIndexRoute
   '/tools/$name/edit': typeof LayoutToolsNameEditRoute
@@ -160,14 +181,16 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/stream': typeof StreamRoute
-  '/admin': typeof LayoutAdminRoute
   '/rbac': typeof LayoutRbacRoute
   '/settings': typeof LayoutSettingsRoute
   '/': typeof LayoutIndexRoute
+  '/admin/operations': typeof LayoutAdminOperationsRoute
+  '/admin/users': typeof LayoutAdminUsersRoute
   '/files/$fileId': typeof LayoutFilesFileIdRoute
   '/runs/$runid': typeof LayoutRunsRunidRoute
   '/search/$query': typeof LayoutSearchQueryRoute
   '/tools/$name': typeof LayoutToolsNameRoute
+  '/admin': typeof LayoutAdminIndexRoute
   '/files': typeof LayoutFilesIndexRoute
   '/runs': typeof LayoutRunsIndexRoute
   '/tools/$name/edit': typeof LayoutToolsNameEditRoute
@@ -183,14 +206,17 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/stream': typeof StreamRoute
-  '/_layout/admin': typeof LayoutAdminRoute
+  '/_layout/admin': typeof LayoutAdminRouteWithChildren
   '/_layout/rbac': typeof LayoutRbacRoute
   '/_layout/settings': typeof LayoutSettingsRoute
   '/_layout/': typeof LayoutIndexRoute
+  '/_layout/admin/operations': typeof LayoutAdminOperationsRoute
+  '/_layout/admin/users': typeof LayoutAdminUsersRoute
   '/_layout/files/$fileId': typeof LayoutFilesFileIdRoute
   '/_layout/runs/$runid': typeof LayoutRunsRunidRoute
   '/_layout/search/$query': typeof LayoutSearchQueryRoute
   '/_layout/tools/$name': typeof LayoutToolsNameRoute
+  '/_layout/admin/': typeof LayoutAdminIndexRoute
   '/_layout/files/': typeof LayoutFilesIndexRoute
   '/_layout/runs/': typeof LayoutRunsIndexRoute
   '/_layout/tools/$name_/edit': typeof LayoutToolsNameEditRoute
@@ -210,10 +236,13 @@ export interface FileRouteTypes {
     | '/admin'
     | '/rbac'
     | '/settings'
+    | '/admin/operations'
+    | '/admin/users'
     | '/files/$fileId'
     | '/runs/$runid'
     | '/search/$query'
     | '/tools/$name'
+    | '/admin/'
     | '/files/'
     | '/runs/'
     | '/tools/$name/edit'
@@ -227,14 +256,16 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/stream'
-    | '/admin'
     | '/rbac'
     | '/settings'
     | '/'
+    | '/admin/operations'
+    | '/admin/users'
     | '/files/$fileId'
     | '/runs/$runid'
     | '/search/$query'
     | '/tools/$name'
+    | '/admin'
     | '/files'
     | '/runs'
     | '/tools/$name/edit'
@@ -253,10 +284,13 @@ export interface FileRouteTypes {
     | '/_layout/rbac'
     | '/_layout/settings'
     | '/_layout/'
+    | '/_layout/admin/operations'
+    | '/_layout/admin/users'
     | '/_layout/files/$fileId'
     | '/_layout/runs/$runid'
     | '/_layout/search/$query'
     | '/_layout/tools/$name'
+    | '/_layout/admin/'
     | '/_layout/files/'
     | '/_layout/runs/'
     | '/_layout/tools/$name_/edit'
@@ -381,6 +415,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutFilesIndexRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/admin/': {
+      id: '/_layout/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof LayoutAdminIndexRouteImport
+      parentRoute: typeof LayoutAdminRoute
+    }
     '/_layout/tools/$name': {
       id: '/_layout/tools/$name'
       path: '/tools/$name'
@@ -409,6 +450,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutFilesFileIdRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/admin/users': {
+      id: '/_layout/admin/users'
+      path: '/users'
+      fullPath: '/admin/users'
+      preLoaderRoute: typeof LayoutAdminUsersRouteImport
+      parentRoute: typeof LayoutAdminRoute
+    }
+    '/_layout/admin/operations': {
+      id: '/_layout/admin/operations'
+      path: '/operations'
+      fullPath: '/admin/operations'
+      preLoaderRoute: typeof LayoutAdminOperationsRouteImport
+      parentRoute: typeof LayoutAdminRoute
+    }
     '/_layout/tools/$name_/edit': {
       id: '/_layout/tools/$name_/edit'
       path: '/tools/$name/edit'
@@ -419,8 +474,24 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface LayoutAdminRouteChildren {
+  LayoutAdminOperationsRoute: typeof LayoutAdminOperationsRoute
+  LayoutAdminUsersRoute: typeof LayoutAdminUsersRoute
+  LayoutAdminIndexRoute: typeof LayoutAdminIndexRoute
+}
+
+const LayoutAdminRouteChildren: LayoutAdminRouteChildren = {
+  LayoutAdminOperationsRoute: LayoutAdminOperationsRoute,
+  LayoutAdminUsersRoute: LayoutAdminUsersRoute,
+  LayoutAdminIndexRoute: LayoutAdminIndexRoute,
+}
+
+const LayoutAdminRouteWithChildren = LayoutAdminRoute._addFileChildren(
+  LayoutAdminRouteChildren,
+)
+
 interface LayoutRouteChildren {
-  LayoutAdminRoute: typeof LayoutAdminRoute
+  LayoutAdminRoute: typeof LayoutAdminRouteWithChildren
   LayoutRbacRoute: typeof LayoutRbacRoute
   LayoutSettingsRoute: typeof LayoutSettingsRoute
   LayoutIndexRoute: typeof LayoutIndexRoute
@@ -434,7 +505,7 @@ interface LayoutRouteChildren {
 }
 
 const LayoutRouteChildren: LayoutRouteChildren = {
-  LayoutAdminRoute: LayoutAdminRoute,
+  LayoutAdminRoute: LayoutAdminRouteWithChildren,
   LayoutRbacRoute: LayoutRbacRoute,
   LayoutSettingsRoute: LayoutSettingsRoute,
   LayoutIndexRoute: LayoutIndexRoute,
