@@ -1,5 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  linkOptions,
+  useLocation,
+  useNavigate,
+} from "@tanstack/react-router";
 import { Suspense, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -63,6 +69,16 @@ function RunDetail() {
 
 function RunDetailContent({ run }: { run: RunPublic }) {
   const navigate = useNavigate({ from: Route.fullPath });
+  const fromToolSubmission = useLocation({
+    select: (location) => location.state.fromToolSubmission,
+  });
+  const backLink = fromToolSubmission
+    ? linkOptions({
+        to: "/tools/$name",
+        params: { name: run.tool.name },
+        search: { version: run.tool_version },
+      })
+    : linkOptions({ to: "/runs" });
   const { user } = useAuth();
   const [llmSummary, setLlmSummary] = useState<string | null>(
     run.llm_summary || null,
@@ -82,12 +98,12 @@ function RunDetailContent({ run }: { run: RunPublic }) {
     <div className="w-full max-w-5xl justify-self-center overflow-x-hidden px-2">
       <div className="flex items-center justify-between gap-2">
         <Link
-          to="/runs"
-          className="flex items-center whitespace-nowrap font-semibold hover:text-primary"
+          {...backLink}
+          className="min-w-0 truncate font-semibold hover:text-primary"
         >
-          ← Back to My Runs
+          ← Back to {fromToolSubmission ? run.tool.name : "My Runs"}
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {isOwner && <ShareRunButton run={run} />}
           {isOwner && <RerunRunButton run={run} />}
           {isOwner &&

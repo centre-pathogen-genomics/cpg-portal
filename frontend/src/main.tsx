@@ -53,6 +53,10 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router
   }
+
+  interface HistoryState {
+    fromToolSubmission?: true
+  }
 }
 
 // Root-scoped relay for the webR DRIVEFS /api/drive requests made by the

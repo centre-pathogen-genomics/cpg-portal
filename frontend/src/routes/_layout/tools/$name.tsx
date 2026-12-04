@@ -946,6 +946,7 @@ export function Tool() {
             navigate({
               to: "/runs/$runid",
               params: { runid: run.id },
+              state: { fromToolSubmission: true },
               resetScroll: true,
             })
           }
