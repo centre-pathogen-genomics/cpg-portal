@@ -1,5 +1,6 @@
+import { skipToken, useQuery } from "@tanstack/react-query"
 import { LoaderCircle } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import {
   Command,
   CommandEmpty,
@@ -7,7 +8,8 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
-import type { PortalToolSummary } from "../contracts"
+import { useDebouncedSearch } from "@/hooks/useDebouncedSearch"
+import { portalUrl } from "../lib/portal"
 import { placeholderImage } from "./ToolImage"
 
 /**
@@ -22,96 +24,60 @@ export function PortalToolSearch({
   onPick: (target: { name: string; version: string }) => void
   className?: string
 }) {
-  const [catalogue, setCatalogue] = useState<PortalToolSummary[]>([])
-  // Null until the first search answers: the catalogue is shown meanwhile.
-  const [results, setResults] = useState<PortalToolSummary[] | null>(null)
-  const [state, setState] = useState<"loading" | "ready" | "offline">("loading")
-  const [searching, setSearching] = useState(false)
-  const [query, setQuery] = useState("")
-  const searchSeq = useRef(0)
-
-  useEffect(() => {
-    let cancelled = false
-    void window.cpgRunner
-      ?.portalTools?.()
-      .then((tools) => {
-        if (cancelled) return
-        setCatalogue(tools)
-        setState("ready")
-      })
-      .catch(() => {
-        if (!cancelled) setState("offline")
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  useEffect(() => {
-    const needle = query.trim()
-    const seq = ++searchSeq.current
-    if (!needle) {
-      setResults(null)
-      setSearching(false)
-      return
-    }
-    setSearching(true)
-    const timer = setTimeout(() => {
-      void window.cpgRunner
-        ?.portalSearch?.(needle)
-        .then((found) => {
-          if (seq !== searchSeq.current) return
-          setResults(found)
-          setState("ready")
-        })
-        .catch(() => {
-          if (seq === searchSeq.current) setState("offline")
-        })
-        .finally(() => {
-          if (seq === searchSeq.current) setSearching(false)
-        })
-    }, 250)
-    return () => clearTimeout(timer)
-  }, [query])
-
-  const shown = results ?? catalogue
+  const bridge = window.cpgRunner
+  const portal = portalUrl()
+  const [input, setInput] = useState("")
+  const catalogue = useQuery({
+    queryKey: ["portal-tools", portal],
+    queryFn: bridge ? () => bridge.portalTools() : skipToken,
+  })
+  const search = useDebouncedSearch(
+    input,
+    (query) => ({
+      queryKey: ["portal-tools", portal, query],
+      queryFn: bridge ? () => bridge.portalSearch(query) : skipToken,
+    }),
+    !!bridge,
+  )
+  const offline = !bridge || (search.query ? search.isError : catalogue.isError)
+  const shown = search.query ? search.data : catalogue.data
 
   return (
     <div className={className}>
       <Command shouldFilter={false} className="border bg-background">
         <CommandInput
-          value={query}
-          onValueChange={setQuery}
+          value={input}
+          onValueChange={setInput}
           placeholder="Search the portal"
-          disabled={state === "offline"}
+          disabled={!bridge}
         />
         <CommandList className="max-h-[min(45vh,300px)]">
-          {state === "loading" && (
+          {!search.query && !offline && catalogue.isPending && (
             <div className="text-muted-foreground flex items-center gap-2 px-3 py-3 text-sm">
               <LoaderCircle className="animate-spin" />
               Reading the portal…
             </div>
           )}
-          {state === "offline" && (
+          {offline && (
             <p className="text-muted-foreground px-3 py-3 text-sm">
               The portal is not reachable right now.
             </p>
           )}
-          {searching && (
+          {search.isSearching && (
             <div className="text-muted-foreground flex items-center gap-2 px-3 py-2 text-xs">
               <LoaderCircle className="size-3.5 animate-spin" />
               Searching…
             </div>
           )}
-          {state === "ready" && shown.length === 0 && (
+          {!offline && shown?.length === 0 && (
             <CommandEmpty>
-              {query.trim()
-                ? `No portal tool matches “${query.trim()}”. The portal only lists the tools it has enabled.`
+              {search.query
+                ? `No portal tool matches “${search.query}”. The portal only lists the tools it has enabled.`
                 : "The portal lists no tools."}
             </CommandEmpty>
           )}
-          {state === "ready" &&
-            shown.map((tool) => (
+          {!offline &&
+            shown?.map((tool) => (
               <CommandItem
                 key={`${tool.name}-${tool.version}`}
                 value={`${tool.name}-${tool.version}`}
