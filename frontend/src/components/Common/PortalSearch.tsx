@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router"
 import { Search } from "lucide-react"
-import { type KeyboardEvent, useRef, useState } from "react"
+import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import type { ToolMinimalPublic } from "@/client"
 import { readToolsOptions } from "@/client/@tanstack/react-query.gen"
 import { Input } from "@/components/ui/input"
@@ -8,6 +8,7 @@ import { useDebouncedSearch } from "@/hooks/useDebouncedSearch"
 
 export default function PortalSearch() {
   const navigate = useNavigate()
+  const searchRef = useRef<HTMLElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
   const [input, setInput] = useState("")
@@ -28,6 +29,21 @@ export default function PortalSearch() {
     : isSearching
       ? tools === undefined && "Searching…"
       : !tools?.length && "No matching tools."
+
+  useEffect(() => {
+    const search = searchRef.current
+    if (!showResults || !search) return
+
+    const dismissOnOutsidePress = (event: PointerEvent) => {
+      if (event.target instanceof Node && !search.contains(event.target)) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener("pointerdown", dismissOnOutsidePress, true)
+    return () => {
+      document.removeEventListener("pointerdown", dismissOnOutsidePress, true)
+    }
+  }, [showResults])
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (!showResults || event.nativeEvent.isComposing) return
@@ -59,9 +75,16 @@ export default function PortalSearch() {
 
   return (
     <search
+      ref={searchRef}
       className="relative min-w-0 max-w-xl flex-1"
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+        // A touch tap can blur the input without focusing the link first.
+        if (
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget)
+        ) {
+          setOpen(false)
+        }
       }}
       onKeyDown={onKeyDown}
     >
