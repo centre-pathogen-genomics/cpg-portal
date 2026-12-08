@@ -74,6 +74,52 @@ def test_an_environment_on_disk_is_created(tmp_path):
     assert "mamba env create" in " ".join(docker.run_args[0])
 
 
+def test_the_environment_is_built_from_a_staged_copy(tmp_path):
+    """Docker Desktop can lose sight of a pack file under Application Support,
+    so the install binds a temp copy that exists for the run and is removed."""
+    environment = tmp_path / "environment.yml"
+    environment.write_text("channels: [conda-forge]\ndependencies: []\n")
+
+    class InspectingDocker(FakeDocker):
+        def __init__(self) -> None:
+            super().__init__()
+            self.mounted: list[Path] = []
+
+        def run(self, args, on_line) -> int:
+            mount = next(part for part in args if part.startswith("type=bind,source="))
+            path = Path(mount.split("source=", 1)[1].split(",", 1)[0])
+            self.mounted.append(path)
+            assert path.is_file()
+            assert path.read_text() == environment.read_text()
+            return super().run(args, on_line)
+
+    docker = InspectingDocker()
+    store = StateStore(
+        tmp_path / "data",
+        tool_name="my tool",
+        documents_dir=tmp_path / "docs",
+        default_cpus=1,
+    )
+    installer = Installer(
+        resources=Resources(
+            tool=make_tool(), runner=make_runner(), environment_yml=environment
+        ),
+        docker=docker,
+        doctor=FakeDoctor(),
+        store=store,
+        databases=make_databases(tmp_path, tool_id="tool-1"),
+    )
+
+    installer.start()
+    wait_for(lambda: store.environment_marker(installer.tool.id).is_file())
+
+    assert len(docker.mounted) == 1
+    staged = docker.mounted[0]
+    assert staged != environment
+    assert "cpg-runner-environment-" in staged.parent.name
+    assert not staged.parent.exists()
+
+
 def test_the_install_log_names_the_post_install_command(tmp_path):
     environment = tmp_path / "environment.yml"
     environment.write_text("channels: [conda-forge]\ndependencies: []\n")

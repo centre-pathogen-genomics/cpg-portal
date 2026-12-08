@@ -1,10 +1,13 @@
 """Download the runtime image and build the tool's conda environment."""
 
 import hashlib
+import shutil
+import tempfile
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,6 +40,25 @@ DOWNLOAD_LOG_STEP = 10 * 1024 * 1024
 # Lines kept in memory so a failure can show why it happened even after the
 # log file is truncated by the next attempt.
 FAILURE_TAIL_LINES = 200
+
+
+@contextmanager
+def _staged_environment(environment_yml: Path) -> Iterator[Path]:
+    """A copy in the temp directory, for Docker to bind instead of the pack.
+
+    Docker Desktop on macOS can lose sight of a file under Application Support
+    (its file-share cache), and then refuses the bind with "bind source path
+    does not exist" although the file is there. The temp directory is always
+    shared, so a fresh copy sidesteps that, and a re-imported pack cannot swap
+    the file under a running install.
+    """
+    staging = Path(tempfile.mkdtemp(prefix="cpg-runner-environment-"))
+    try:
+        staged = staging / "environment.yml"
+        shutil.copyfile(environment_yml, staged)
+        yield staged
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 class InstallBlocked(Exception):
@@ -464,46 +486,49 @@ class Installer:
         volume = conda_volume_name(self.tool.id)
         self.docker.remove_volume(volume)
         self._log("Installing tool environment…")
-        args, _ = build_env_create_args(
-            docker_bin=self.docker.binary,
-            tool_id=self.tool.id,
-            image_tag=self.runner.runtime_image.tag,
-            environment_yml=environment_yml,
-        )
-        # Serialize env creation across tools sharing the package cache: each
-        # tool runs in its own sidecar process but they all mount the same
-        # ``cpg-runner-conda-pkgs`` volume, and libmamba's cache is not safe for
-        # concurrent writers. The OS releases the lock if the process dies.
-        with exclusive_lock(
-            self.store.data_dir.parent.parent / ".install-cache.lock",
-            on_wait=lambda: self._log(
-                "Waiting for another tool's install to finish…"
-            ),
-        ):
-            returncode = self._run_with_progress(
-                args, "Still installing the environment"
+        with _staged_environment(environment_yml) as mounted_environment:
+            args, _ = build_env_create_args(
+                docker_bin=self.docker.binary,
+                tool_id=self.tool.id,
+                image_tag=self.runner.runtime_image.tag,
+                environment_yml=mounted_environment,
             )
-            self._check_cancelled()
-            if returncode != 0 and self._package_cache_corrupt():
-                # libmamba's shared package cache can be left with an empty or
-                # half-written JSON after an interrupted install, and it cannot
-                # recover on its own ("mamba clean -a" is the manual fix). Clean
-                # it with libmamba itself, then build the environment again.
-                self._check_cancelled()
-                self._log("Package cache looks corrupt; cleaning it and retrying…")
-                clean_args = build_clean_args(
-                    docker_bin=self.docker.binary,
-                    image_tag=self.runner.runtime_image.tag,
-                )
-                if self.docker.run(clean_args, self._log) != 0:
-                    # Cleaning can fail if another install holds the volume; the
-                    # volume removal is the heavier fallback.
-                    self._log("mamba clean failed; removing the package cache volume.")
-                    self.docker.remove_volume(CONDA_PKGS_VOLUME)
+            # Serialize env creation across tools sharing the package cache: each
+            # tool runs in its own sidecar process but they all mount the same
+            # ``cpg-runner-conda-pkgs`` volume, and libmamba's cache is not safe
+            # for concurrent writers. The OS releases the lock if the process dies.
+            with exclusive_lock(
+                self.store.data_dir.parent.parent / ".install-cache.lock",
+                on_wait=lambda: self._log(
+                    "Waiting for another tool's install to finish…"
+                ),
+            ):
                 returncode = self._run_with_progress(
                     args, "Still installing the environment"
                 )
                 self._check_cancelled()
+                if returncode != 0 and self._package_cache_corrupt():
+                    # libmamba's shared package cache can be left with an empty or
+                    # half-written JSON after an interrupted install, and it cannot
+                    # recover on its own ("mamba clean -a" is the manual fix). Clean
+                    # it with libmamba itself, then build the environment again.
+                    self._check_cancelled()
+                    self._log("Package cache looks corrupt; cleaning it and retrying…")
+                    clean_args = build_clean_args(
+                        docker_bin=self.docker.binary,
+                        image_tag=self.runner.runtime_image.tag,
+                    )
+                    if self.docker.run(clean_args, self._log) != 0:
+                        # Cleaning can fail if another install holds the volume;
+                        # the volume removal is the heavier fallback.
+                        self._log(
+                            "mamba clean failed; removing the package cache volume."
+                        )
+                        self.docker.remove_volume(CONDA_PKGS_VOLUME)
+                    returncode = self._run_with_progress(
+                        args, "Still installing the environment"
+                    )
+                    self._check_cancelled()
         if returncode != 0:
             raise self._raise_with_tail("Tool environment installation failed")
         self._log("Tool environment installed.")
