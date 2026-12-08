@@ -1,7 +1,7 @@
 {
   "name": "cpg-runner",
   "private": true,
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "CPG Runner desktop shell: Electron around the local tool sidecar",
   "main": "dist/electron/main.js",
   "scripts": {
