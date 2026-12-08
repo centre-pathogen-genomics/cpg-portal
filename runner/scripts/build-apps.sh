@@ -145,6 +145,12 @@ if [ "${needs_mac_signing}" -eq 1 ] && [ "${unsigned}" -eq 0 ]; then
   fi
 fi
 
+# An unsigned build must not hand electron-builder an empty CSC_LINK: GitHub
+# sets an unset secret to "", and electron-builder then treats it as a path.
+if [ "${unsigned}" -eq 1 ]; then
+  unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+fi
+
 need() { command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"; }
 
 [ -f "${RUNNER_DIR}/package.json" ] || die "Missing ${RUNNER_DIR}/package.json"
