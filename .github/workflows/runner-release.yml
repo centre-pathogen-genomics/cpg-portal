@@ -22,9 +22,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          # macos-13 and macos-14 are retired; macos-15 is arm64 and
+          # macos-15-intel is its x64 counterpart.
+          - os: macos-15
             platform: mac-arm64
-          - os: macos-13
+          - os: macos-15-intel
             platform: mac-x64
           - os: windows-2022
             platform: win-x64
