@@ -4,17 +4,19 @@ import { Suspense } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { BsFileEarmarkText } from "react-icons/bs";
 import { HiOutlineDocument, HiOutlineFolder } from "react-icons/hi";
-import { HiCalendarDays, HiOutlineTag } from "react-icons/hi2";
+import { HiCalendarDays, HiOutlinePlay, HiOutlineTag } from "react-icons/hi2";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { humanReadableFileSize } from "@/lib/format";
-import type { FilePublic } from "../../../client";
+import type { FileDetailPublic } from "../../../client";
 import { readFileOptions } from "../../../client/@tanstack/react-query.gen";
 import DeleteFileButton from "../../../components/Files/DeleteFileButton";
 import DownloadAllFilesButton from "../../../components/Files/DownloadAllFilesButton";
 import DownloadFileButton from "../../../components/Files/DownloadFileButton";
 import EditableFileName from "../../../components/Files/EditableFileName";
-import FileRenderer, { PreviewLoading } from "../../../components/Render/FileRenderer";
+import FileRenderer, {
+  PreviewLoading,
+} from "../../../components/Render/FileRenderer";
 import { portalRenderable } from "../../../components/Render/portalFileLoader";
 import SendNewickToTrakkaButton from "../../../components/Render/SendNewickToTrakkaButton";
 import { humanReadableDate } from "../../../utils";
@@ -26,7 +28,13 @@ export const Route = createFileRoute("/_layout/files/$fileId")({
   }),
 });
 
-function FileMetadata({ file }: { file: FilePublic }) {
+function FileMetadata({
+  file,
+  groupId,
+}: {
+  file: FileDetailPublic;
+  groupId?: string;
+}) {
   const items: Array<{
     icon: React.ReactNode;
     title: string;
@@ -59,6 +67,31 @@ function FileMetadata({ file }: { file: FilePublic }) {
       title: "Created",
       value: <span>{humanReadableDate(file.created_at)}</span>,
     },
+    ...(file.source_run
+      ? [
+          {
+            icon: <HiOutlinePlay />,
+            title: "Run",
+            value: (
+              <Link
+                to="/runs/$runid"
+                params={{ runid: file.source_run.id }}
+                state={{
+                  runOrigin: {
+                    kind: "file",
+                    fileId: file.id,
+                    fileName: file.name,
+                    groupId,
+                  },
+                }}
+                className="underline underline-offset-2 hover:text-primary"
+              >
+                {file.source_run.name ?? file.source_run.id.split("-")[0]}
+              </Link>
+            ),
+          },
+        ]
+      : []),
     ...(file.tags?.length
       ? [
           {
@@ -174,7 +207,7 @@ function FileDetailContent() {
         <EditableFileName key={file.name} file={file} />
       </div>
       <div className="mt-4 mb-2">
-        <FileMetadata file={file} />
+        <FileMetadata file={file} groupId={groupId} />
       </div>
       {!file.is_group && (
         <div className="mb-2">

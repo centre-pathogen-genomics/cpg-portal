@@ -55,7 +55,9 @@ declare module "@tanstack/react-router" {
   }
 
   interface HistoryState {
-    fromToolSubmission?: true
+    runOrigin?:
+      | { kind: "tool" }
+      | { kind: "file"; fileId: string; fileName: string; groupId?: string }
   }
 }
 

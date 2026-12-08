@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   createFileRoute,
+  type HistoryState,
   Link,
   linkOptions,
   useLocation,
@@ -67,18 +68,35 @@ function RunDetail() {
   return <RunDetailContent run={run} />;
 }
 
+function getRunBackLink(run: RunPublic, origin: HistoryState["runOrigin"]) {
+  switch (origin?.kind) {
+    case "file":
+      return {
+        label: origin.fileName,
+        options: linkOptions({
+          to: "/files/$fileId",
+          params: { fileId: origin.fileId },
+          search: { groupId: origin.groupId },
+        }),
+      };
+    case "tool":
+      return {
+        label: run.tool.name,
+        options: linkOptions({
+          to: "/tools/$name",
+          params: { name: run.tool.name },
+          search: { version: run.tool_version },
+        }),
+      };
+    default:
+      return { label: "My Runs", options: linkOptions({ to: "/runs" }) };
+  }
+}
+
 function RunDetailContent({ run }: { run: RunPublic }) {
   const navigate = useNavigate({ from: Route.fullPath });
-  const fromToolSubmission = useLocation({
-    select: (location) => location.state.fromToolSubmission,
-  });
-  const backLink = fromToolSubmission
-    ? linkOptions({
-        to: "/tools/$name",
-        params: { name: run.tool.name },
-        search: { version: run.tool_version },
-      })
-    : linkOptions({ to: "/runs" });
+  const origin = useLocation({ select: (location) => location.state.runOrigin });
+  const backLink = getRunBackLink(run, origin);
   const { user } = useAuth();
   const [llmSummary, setLlmSummary] = useState<string | null>(
     run.llm_summary || null,
@@ -98,10 +116,10 @@ function RunDetailContent({ run }: { run: RunPublic }) {
     <div className="w-full max-w-5xl justify-self-center overflow-x-hidden px-2">
       <div className="flex items-center justify-between gap-2">
         <Link
-          {...backLink}
+          {...backLink.options}
           className="min-w-0 truncate font-semibold hover:text-primary"
         >
-          ← Back to {fromToolSubmission ? run.tool.name : "My Runs"}
+          ← Back to {backLink.label}
         </Link>
         <div className="flex shrink-0 items-center gap-2">
           {isOwner && <ShareRunButton run={run} />}

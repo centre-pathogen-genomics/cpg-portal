@@ -16,6 +16,7 @@ from app.api.routes.files import (
     delete_file,
     delete_files,
     get_current_file_types,
+    read_file,
     read_files,
     save_file,
 )
@@ -477,6 +478,45 @@ def test_delete_saved_run_output_preserves_run_file(
             db.delete(file)
         db.delete(run)
         db.delete(tool)
+        db.delete(owner)
+        db.commit()
+
+
+def test_read_file_only_links_to_accessible_source_run(db: Session) -> None:
+    owner = create_random_user(db)
+    viewer = create_random_user(db)
+    tool = Tool(name=f"tool-{random_lower_string()}", command="true", owner_id=owner.id)
+    run = Run(
+        name="Source run",
+        tool=tool,
+        owner_id=owner.id,
+        status=RunStatus.completed,
+    )
+    output = File(name="output.txt", file_type="text", owner_id=owner.id, run=run)
+    viewer_file = File(name="viewer.txt", file_type="text", owner_id=viewer.id, run=run)
+    standalone = File(name="upload.txt", file_type="text", owner_id=owner.id)
+    db.add_all([output, viewer_file, standalone])
+    db.commit()
+
+    try:
+        result = read_file(session=db, current_user=owner, id=output.id)
+        assert result.source_run is not None
+        assert (result.source_run.id, result.source_run.name) == (run.id, "Source run")
+        upload = read_file(session=db, current_user=owner, id=standalone.id)
+        assert upload.source_run is None
+        private = read_file(session=db, current_user=viewer, id=viewer_file.id)
+        assert private.source_run is None
+
+        run.shared = True
+        db.commit()
+        shared = read_file(session=db, current_user=viewer, id=output.id)
+        assert shared.source_run == result.source_run
+    finally:
+        for file in (output, viewer_file, standalone):
+            db.delete(file)
+        db.delete(run)
+        db.delete(tool)
+        db.delete(viewer)
         db.delete(owner)
         db.commit()
 

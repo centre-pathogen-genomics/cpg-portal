@@ -1112,6 +1112,15 @@ class FilePublic(FileBase):
     created_at: datetime
 
 
+class FileSourceRunPublic(SQLModel):
+    id: uuid.UUID
+    name: str | None
+
+
+class FileDetailPublic(FilePublic):
+    source_run: FileSourceRunPublic | None = None
+
+
 class FilesPublic(SQLModel):
     data: list[FilePublic]
     count: int

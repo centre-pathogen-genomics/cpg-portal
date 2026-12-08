@@ -397,6 +397,57 @@ export type DatabaseVersionPublic = {
 };
 
 /**
+ * FileDetailPublic
+ */
+export type FileDetailPublic = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * File Type
+     */
+    file_type?: string | null;
+    /**
+     * Size
+     */
+    size?: number | null;
+    /**
+     * Saved
+     */
+    saved?: boolean;
+    /**
+     * Tags
+     */
+    tags?: Array<string> | null;
+    /**
+     * Is Group
+     */
+    is_group?: boolean;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Children
+     */
+    children?: Array<FilePublicChild> | null;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Parent Id
+     */
+    parent_id?: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    source_run?: FileSourceRunPublic | null;
+};
+
+/**
  * FilePublic
  */
 export type FilePublic = {
@@ -508,6 +559,20 @@ export type FileRenderer = {
      * Url
      */
     url?: string | null;
+};
+
+/**
+ * FileSourceRunPublic
+ */
+export type FileSourceRunPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string | null;
 };
 
 /**
@@ -4110,7 +4175,7 @@ export type FilesReadFileResponses = {
     /**
      * Successful Response
      */
-    200: FilePublic;
+    200: FileDetailPublic;
 };
 
 export type FilesReadFileResponse = FilesReadFileResponses[keyof FilesReadFileResponses];

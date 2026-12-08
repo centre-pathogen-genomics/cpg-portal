@@ -9,9 +9,9 @@ import jwt
 from fastapi import HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from jwt.exceptions import InvalidTokenError
-from sqlalchemy import and_, desc
+from sqlalchemy import and_, desc, or_
 from sqlalchemy.orm import selectinload
-from sqlmodel import func, select
+from sqlmodel import col, func, select
 from starlette.background import BackgroundTask
 
 from app.api.deps import CurrentUser, FileDep, SessionDep
@@ -19,6 +19,7 @@ from app.api.permission_router import PermissionAPIRouter
 from app.core import security
 from app.core.config import settings
 from app.core.file_types import FileTypeEnum, FileTypeMetadata, file_types
+from app.core.rbac import has_permission
 from app.core.security import create_access_token
 from app.crud import (
     UploadLimitError,
@@ -32,7 +33,9 @@ from app.crud import (
 )
 from app.models import (
     File,
+    FileDetailPublic,
     FilePublic,
+    FileSourceRunPublic,
     FilesPublic,
     FilesStatistics,
     Message,
@@ -408,8 +411,10 @@ def ungroup_file(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) 
     return Message(message=f"Successfully ungrouped {len(children)} files")
 
 
-@router.get("/{id}", response_model=FilePublic)
-def read_file(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) -> Any:
+@router.get("/{id}", response_model=FileDetailPublic)
+def read_file(
+    session: SessionDep, current_user: CurrentUser, id: uuid.UUID
+) -> FileDetailPublic:
     """
     Retrieve file metadata.
     """
@@ -418,7 +423,23 @@ def read_file(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) -> 
         raise HTTPException(status_code=404, detail="File not found")
     if not check_file_access(session, current_user, file_metadata):
         raise HTTPException(status_code=400, detail="Not enough permissions")
-    return file_metadata
+    source_run = None
+    if file_metadata.run_id is not None and has_permission(
+        session, current_user, "runs:read"
+    ):
+        # A file can be readable even when the run that produced it is private.
+        run = session.exec(
+            select(Run.id, Run.name).where(
+                col(Run.id) == file_metadata.run_id,
+                or_(col(Run.owner_id) == current_user.id, col(Run.shared)),
+            )
+        ).one_or_none()
+        if run is not None:
+            run_id, run_name = run
+            source_run = FileSourceRunPublic(id=run_id, name=run_name)
+    return FileDetailPublic.model_validate(
+        file_metadata, update={"source_run": source_run}
+    )
 
 
 @router.post("{id}/save", action="update", response_model=FilePublic)
