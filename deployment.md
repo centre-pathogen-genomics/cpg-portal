@@ -428,20 +428,24 @@ natively one of them: `docker run --privileged --rm tonistiigi/binfmt --install 
 
 A macOS app only opens with a double-click when it is signed with a Developer ID
 Application certificate and notarized, which needs an Apple Developer Program
-membership. `build-apps.sh` therefore refuses a macOS release build unless
-`CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_ID`,
-`APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` are set; `--unsigned` produces
-an ad-hoc signed build for local checks that macOS only opens with
-right-click → Open. Windows builds are unsigned unless `CSC_LINK` and
-`CSC_KEY_PASSWORD` hold an Authenticode certificate, so SmartScreen may warn on
-first start; Linux builds are not signed.
+membership. `build-apps.sh` fails a macOS build unless `CSC_LINK` (base64
+`.p12`), `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and
+`APPLE_TEAM_ID` are set, so a release cannot ship an app macOS quarantines.
+`--allow-unsigned` ad-hoc signs and skips notarization instead, for a manual
+build without the secrets; `--unsigned` forces that even when they are set.
+Either way macOS only opens such an app via right-click → Open. Windows builds
+are unsigned unless `CSC_LINK` and `CSC_KEY_PASSWORD` hold an Authenticode
+certificate, so SmartScreen may warn on first start; Linux builds are not
+signed.
 
 `.github/workflows/runner-release.yml` runs this on every published release: it
 builds the four platforms on matching runners, builds both runtime images with
 QEMU on `ubuntu-22.04`, and attaches the archives to the release. The macOS jobs
 need the five signing secrets above as repository secrets. A manual
 `workflow_dispatch` run does the same builds without publishing a release and
-leaves the archives as workflow artifacts.
+leaves the archives as workflow artifacts; it also passes `--allow-unsigned`
+(and `--unsigned` when its `unsigned` input is checked), so a manual run works
+without the signing secrets.
 
 A release tag must name the runner version the app reports, because the
 `<platform>.json` the portal announces is written from `runner/package.json`.

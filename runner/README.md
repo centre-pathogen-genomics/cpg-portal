@@ -124,7 +124,7 @@ then links as a work folder.
 cd runner/sidecar && uv run pytest -q          # sidecar
 bash runner/sidecar/build-sidecar.sh --target linux-x64 --smoke   # one platform's tree
 cd runner && bunx tsc --noEmit -p tsconfig.json
-bash runner/scripts/build-apps.sh mac-arm64    # needs signing secrets; --unsigned for a local check
+bash runner/scripts/build-apps.sh mac-arm64    # needs signing secrets; --allow-unsigned for a local check
 bash runner/scripts/check-release-version.sh runner-1.0.3   # release tag must equal package.json's version
 bash runner/runtime/build.sh                   # Docker runtime images
 ```

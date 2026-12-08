@@ -10,12 +10,16 @@
 # Default: every platform this host can build.
 #
 # Options:
-#   --unsigned     macOS: ad-hoc sign instead of Developer ID signing, skip notarization.
-#                  The resulting app only opens via right-click -> Open.
-#   --runtime      Also build the Docker runtime image (runner/runtime/build.sh).
-#   --skip-build   Reuse the existing sidecar binary and renderer/main builds (CI does
-#                  those in earlier steps); only package the app.
-#   -h, --help     Show this help.
+#   --unsigned         macOS: ad-hoc sign and skip notarization even when the
+#                      signing secrets are set. The app only opens via
+#                      right-click -> Open.
+#   --allow-unsigned   macOS: ad-hoc sign when the signing secrets are absent
+#                      instead of failing. For manual builds only; a release
+#                      still needs the secrets.
+#   --runtime          Also build the Docker runtime image (runner/runtime/build.sh).
+#   --skip-build       Reuse the existing sidecar binary and renderer/main builds (CI does
+#                      those in earlier steps); only package the app.
+#   -h, --help         Show this help.
 #
 # Output:
 #   runner/artifacts/apps/<platform>.zip
@@ -34,6 +38,7 @@ SIDECAR_BUILD="${RUNNER_DIR}/sidecar/build-sidecar.sh"
 VALID_PLATFORMS="mac-arm64 mac-x64 win-x64 linux-x64"
 
 unsigned=0
+allow_unsigned=0
 build_runtime=0
 skip_build=0
 platforms=()
@@ -65,12 +70,13 @@ platform_host() {
 }
 
 usage() {
-  sed -n '3,25p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//'
+  sed -n '3,30p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//'
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --unsigned) unsigned=1 ;;
+    --allow-unsigned) allow_unsigned=1 ;;
     --runtime) build_runtime=1 ;;
     --skip-build) skip_build=1 ;;
     -h | --help)
@@ -123,8 +129,19 @@ if [ "${needs_mac_signing}" -eq 1 ] && [ "${unsigned}" -eq 0 ]; then
   [ -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ] || missing=1
   [ -n "${APPLE_TEAM_ID:-}" ] || missing=1
   if [ "${missing}" -eq 1 ]; then
-    printf '%s\n' "Set the macOS signing/notarization secrets to build a double-clickable app" >&2
-    exit 1
+    # A release must be double-clickable, so the missing secrets are fatal.
+    # A manual build may opt into the ad-hoc signed app instead.
+    if [ "${allow_unsigned}" -eq 1 ]; then
+      printf '%s\n' \
+        "WARNING: macOS signing/notarization secrets are not set; building an" \
+        "ad-hoc signed app. It only opens via right-click -> Open on macOS." >&2
+      unsigned=1
+    else
+      printf '%s\n' \
+        "Set the macOS signing/notarization secrets to build a double-clickable app" \
+        "(or --allow-unsigned for an ad-hoc signed local build)" >&2
+      exit 1
+    fi
   fi
 fi
 

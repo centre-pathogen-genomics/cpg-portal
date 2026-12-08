@@ -6,6 +6,11 @@ on:
   # Build every platform's app without publishing a release; the apps land as
   # workflow artifacts, and only a release uploads them to a tag.
   workflow_dispatch:
+    inputs:
+      unsigned:
+        description: "Build macOS apps ad-hoc signed (no signing secrets needed)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -65,7 +70,14 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: bash runner/scripts/build-apps.sh --skip-build ${{ matrix.platform }}
+        run: |
+          args=(--skip-build)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            args+=(--allow-unsigned)
+          fi
+          if [ "${{ inputs.unsigned }}" = "true" ]; then args+=(--unsigned); fi
+          args+=("${{ matrix.platform }}")
+          bash runner/scripts/build-apps.sh "${args[@]}"
       - name: Package app
         if: ${{ !startsWith(matrix.platform, 'mac-') }}
         shell: bash
