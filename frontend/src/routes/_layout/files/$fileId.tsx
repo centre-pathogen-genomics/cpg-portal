@@ -14,6 +14,7 @@ import DeleteFileButton from "../../../components/Files/DeleteFileButton";
 import DownloadAllFilesButton from "../../../components/Files/DownloadAllFilesButton";
 import DownloadFileButton from "../../../components/Files/DownloadFileButton";
 import EditableFileName from "../../../components/Files/EditableFileName";
+import FileSourceRunLink from "../../../components/Files/FileSourceRunLink";
 import FileRenderer, {
   PreviewLoading,
 } from "../../../components/Render/FileRenderer";
@@ -72,23 +73,7 @@ function FileMetadata({
           {
             icon: <HiOutlinePlay />,
             title: "Run",
-            value: (
-              <Link
-                to="/runs/$runid"
-                params={{ runid: file.source_run.id }}
-                state={{
-                  runOrigin: {
-                    kind: "file",
-                    fileId: file.id,
-                    fileName: file.name,
-                    groupId,
-                  },
-                }}
-                className="underline underline-offset-2 hover:text-primary"
-              >
-                {file.source_run.name ?? file.source_run.id.split("-")[0]}
-              </Link>
-            ),
+            value: <FileSourceRunLink file={file} groupId={groupId} />,
           },
         ]
       : []),

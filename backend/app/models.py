@@ -1122,7 +1122,7 @@ class FileDetailPublic(FilePublic):
 
 
 class FilesPublic(SQLModel):
-    data: list[FilePublic]
+    data: list[FileDetailPublic]
     count: int
 
 

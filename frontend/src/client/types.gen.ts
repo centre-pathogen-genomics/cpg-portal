@@ -661,7 +661,7 @@ export type FilesPublic = {
     /**
      * Data
      */
-    data: Array<FilePublic>;
+    data: Array<FileDetailPublic>;
     /**
      * Count
      */

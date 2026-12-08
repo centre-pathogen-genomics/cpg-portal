@@ -1164,7 +1164,7 @@ export const FilesPublicSchema = {
     properties: {
         data: {
             items: {
-                '$ref': '#/components/schemas/FilePublic'
+                '$ref': '#/components/schemas/FileDetailPublic'
             },
             type: 'array',
             title: 'Data'

@@ -482,7 +482,7 @@ def test_delete_saved_run_output_preserves_run_file(
         db.commit()
 
 
-def test_read_file_only_links_to_accessible_source_run(db: Session) -> None:
+def test_file_details_and_list_only_link_to_accessible_source_runs(db: Session) -> None:
     owner = create_random_user(db)
     viewer = create_random_user(db)
     tool = Tool(name=f"tool-{random_lower_string()}", command="true", owner_id=owner.id)
@@ -492,9 +492,15 @@ def test_read_file_only_links_to_accessible_source_run(db: Session) -> None:
         owner_id=owner.id,
         status=RunStatus.completed,
     )
-    output = File(name="output.txt", file_type="text", owner_id=owner.id, run=run)
-    viewer_file = File(name="viewer.txt", file_type="text", owner_id=viewer.id, run=run)
-    standalone = File(name="upload.txt", file_type="text", owner_id=owner.id)
+    output = File(
+        name="output.txt", file_type="text", owner_id=owner.id, run=run, saved=True
+    )
+    viewer_file = File(
+        name="viewer.txt", file_type="text", owner_id=viewer.id, run=run, saved=True
+    )
+    standalone = File(
+        name="upload.txt", file_type="text", owner_id=owner.id, saved=True
+    )
     db.add_all([output, viewer_file, standalone])
     db.commit()
 
@@ -507,10 +513,26 @@ def test_read_file_only_links_to_accessible_source_run(db: Session) -> None:
         private = read_file(session=db, current_user=viewer, id=viewer_file.id)
         assert private.source_run is None
 
+        owner_files = read_files(
+            session=db, current_user=owner, order_by="name", name=None, types=[]
+        )
+        assert {file.id: file.source_run for file in owner_files.data} == {
+            output.id: result.source_run,
+            standalone.id: None,
+        }
+        viewer_files = read_files(
+            session=db, current_user=viewer, order_by="name", name=None, types=[]
+        )
+        assert [file.source_run for file in viewer_files.data] == [None]
+
         run.shared = True
         db.commit()
         shared = read_file(session=db, current_user=viewer, id=output.id)
         assert shared.source_run == result.source_run
+        viewer_files = read_files(
+            session=db, current_user=viewer, order_by="name", name=None, types=[]
+        )
+        assert [file.source_run for file in viewer_files.data] == [result.source_run]
     finally:
         for file in (output, viewer_file, standalone):
             db.delete(file)

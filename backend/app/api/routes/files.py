@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Collection
 from datetime import timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -76,6 +77,21 @@ def check_file_access(
     return False
 
 
+def _read_source_runs(
+    session: SessionDep, current_user: CurrentUser, run_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, FileSourceRunPublic]:
+    if not run_ids or not has_permission(session, current_user, "runs:read"):
+        return {}
+    # Owning a file does not grant access to a private run that produced it.
+    rows = session.exec(
+        select(Run.id, Run.name).where(
+            col(Run.id).in_(run_ids),
+            or_(col(Run.owner_id) == current_user.id, col(Run.shared)),
+        )
+    )
+    return {run_id: FileSourceRunPublic(id=run_id, name=name) for run_id, name in rows}
+
+
 @router.get("/", response_model=FilesPublic)
 def read_files(
     session: SessionDep,
@@ -85,7 +101,7 @@ def read_files(
     order_by: str = Query("-updated_at", pattern=r"^-?[a-zA-Z_]+$"),
     name: str | None = Query(None, min_length=1, max_length=255),
     types: list[FileTypeEnum] = Query(None),
-) -> Any:
+) -> FilesPublic:
     """
     Retrieve saved files.
     """
@@ -137,7 +153,25 @@ def read_files(
     )
     files = session.exec(files_query).all()
 
-    return FilesPublic(data=files, count=count)
+    source_runs = _read_source_runs(
+        session,
+        current_user,
+        {file.run_id for file in files if file.run_id is not None},
+    )
+    return FilesPublic(
+        data=[
+            FileDetailPublic.model_validate(
+                file,
+                update={
+                    "source_run": source_runs.get(file.run_id)
+                    if file.run_id is not None
+                    else None,
+                },
+            )
+            for file in files
+        ],
+        count=count,
+    )
 
 
 @router.get("/types", response_model=dict[str, FileTypeMetadata])
@@ -423,20 +457,12 @@ def read_file(
         raise HTTPException(status_code=404, detail="File not found")
     if not check_file_access(session, current_user, file_metadata):
         raise HTTPException(status_code=400, detail="Not enough permissions")
-    source_run = None
-    if file_metadata.run_id is not None and has_permission(
-        session, current_user, "runs:read"
-    ):
-        # A file can be readable even when the run that produced it is private.
-        run = session.exec(
-            select(Run.id, Run.name).where(
-                col(Run.id) == file_metadata.run_id,
-                or_(col(Run.owner_id) == current_user.id, col(Run.shared)),
-            )
-        ).one_or_none()
-        if run is not None:
-            run_id, run_name = run
-            source_run = FileSourceRunPublic(id=run_id, name=run_name)
+    run_id = file_metadata.run_id
+    source_run = (
+        _read_source_runs(session, current_user, (run_id,)).get(run_id)
+        if run_id is not None
+        else None
+    )
     return FileDetailPublic.model_validate(
         file_metadata, update={"source_run": source_run}
     )
