@@ -6,9 +6,10 @@
 #   runner/scripts/fetch-release-artifacts.sh [options]
 #
 # Options:
-#   --tag TAG      Runner release to install (runner-<version>); default: the
-#                  latest runner-<version> release (portal releases have no
-#                  runner assets).
+#   --tag TAG      Runner release to install (runner-<version>, or
+#                  runner-unsigned-<version> for an unsigned build); default:
+#                  the latest runner release (portal releases have no runner
+#                  assets).
 #   --repo SPEC    Repository to read; default: this checkout's origin.
 #   --dir DIR      Artifact root (default: RUNNER_ARTIFACTS_DIR, else
 #                  runner/artifacts). Compose mounts this at
@@ -86,8 +87,9 @@ if [ -z "${tag}" ]; then
 fi
 [ -n "${tag}" ] || die "No runner release found in ${repo}; pass --tag TAG"
 case "${tag}" in
+  runner-unsigned-*) ;;
   runner-*) ;;
-  *) die "Not a runner release tag: ${tag} (expected runner-<version>)" ;;
+  *) die "Not a runner release tag: ${tag} (expected runner-<version> or runner-unsigned-<version>)" ;;
 esac
 
 tmp="$(mktemp -d)"

@@ -72,6 +72,9 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           args=(--skip-build)
+          case "${{ github.event.release.tag_name }}" in
+            runner-unsigned-*) args+=(--unsigned) ;;
+          esac
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             args+=(--allow-unsigned)
           fi

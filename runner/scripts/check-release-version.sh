@@ -19,14 +19,15 @@ RUNNER_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
-[ "$#" -eq 1 ] || die "Usage: $0 <release tag> (e.g. runner-1.0.3)"
+[ "$#" -eq 1 ] || die "Usage: $0 <release tag> (e.g. runner-1.0.3, runner-unsigned-1.0.3)"
 tag="$1"
 version="$(bun -e 'console.log(JSON.parse(await Bun.file(process.argv[1]).text()).version)' \
   "${RUNNER_DIR}/package.json" 2>/dev/null)" ||
   die "Cannot read version from ${RUNNER_DIR}/package.json"
 [ -n "${version}" ] || die "runner/package.json has no version"
 
-tag_version="${tag#runner-}"
+tag_version="${tag#runner-unsigned-}"
+tag_version="${tag_version#runner-}"
 tag_version="${tag_version#v}"
 if [ "${tag_version}" != "${version}" ]; then
   cat >&2 <<EOF

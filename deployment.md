@@ -450,8 +450,11 @@ without the signing secrets.
 A release tag must name the runner version the app reports, because the
 `<platform>.json` the portal announces is written from `runner/package.json`.
 Runner releases use a `runner-` tag prefix (`runner-1.0.3`, also accepted as
-`runner-v1.0.3`); the workflow only builds for those tags and refuses a version
-mismatch before building anything. So the order is: bump `runner/package.json`,
+`runner-v1.0.3`); a `runner-unsigned-` tag (`runner-unsigned-1.0.3`) builds the
+macOS apps ad-hoc signed instead, without the signing secrets, and the portal
+then serves apps macOS only opens via right-click → Open. The workflow only
+builds for those tags and refuses a version mismatch before building anything.
+So the order is: bump `runner/package.json`,
 commit, then publish a release tagged `runner-1.0.3`; check locally with
 `runner/scripts/check-release-version.sh runner-1.0.3`. Portal releases keep
 their own tags and do not rebuild the runner.
