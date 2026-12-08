@@ -1,30 +1,30 @@
-import { useNavigate } from "@tanstack/react-router"
-import { useState } from "react"
-import { CopyToClipboard } from "react-copy-to-clipboard"
-import { FiShare2 } from "react-icons/fi"
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { CopyToClipboard } from "react-copy-to-clipboard";
+import { FiShare2 } from "react-icons/fi";
 import {
   HiHashtag,
   HiOutlineLightningBolt,
   HiOutlineStatusOnline,
   HiOutlineTag,
-} from "react-icons/hi"
+} from "react-icons/hi";
 import {
   HiCalendarDays,
   HiOutlineCircleStack,
   HiOutlineClock,
   HiOutlineCpuChip,
   HiOutlineUser,
-} from "react-icons/hi2"
-import { IoIosCheckmarkCircleOutline, IoIosCopy } from "react-icons/io"
-import { toast } from "sonner"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import type { RunPublic } from "../../client"
-import useRunToolVersion from "../../hooks/useRunToolVersion"
-import { humanReadableDateTime } from "../../utils"
-import ParamTag from "./ParamTag"
-import RunRuntime from "./RunTime"
-import StatusBadge from "./StatusBadge"
+} from "react-icons/hi2";
+import { IoIosCheckmarkCircleOutline, IoIosCopy } from "react-icons/io";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import type { RunPublic } from "../../client";
+import useRunToolVersion from "../../hooks/useRunToolVersion";
+import { humanReadableDateTime } from "../../utils";
+import ParamTag from "./ParamTag";
+import RunRuntime from "./RunTime";
+import StatusBadge from "./StatusBadge";
 
 function Parameters({ params }: { params: Record<string, any> }) {
   return (
@@ -37,24 +37,24 @@ function Parameters({ params }: { params: Record<string, any> }) {
           </div>
         ))}
     </div>
-  )
+  );
 }
 
 function RunMetadata({ run }: { run: RunPublic }) {
-  const navigate = useNavigate()
+  const navigate = useNavigate();
   // Where the tool name leads: the version this run used.
-  const toolVersion = useRunToolVersion(run)
-  const [copied, setCopied] = useState(false)
+  const toolVersion = useRunToolVersion(run);
+  const [copied, setCopied] = useState(false);
   const copy = () => {
-    toast.success("Run URL copied to clipboard!")
-    setCopied(true)
-    setTimeout(() => setCopied(false), 3000)
-  }
+    toast.success("Run URL copied to clipboard!");
+    setCopied(true);
+    setTimeout(() => setCopied(false), 3000);
+  };
 
   const items: Array<{
-    icon: React.ReactNode
-    title: string
-    value: React.ReactNode
+    icon: React.ReactNode;
+    title: string;
+    value: React.ReactNode;
   }> = [
     {
       icon: <HiOutlineStatusOnline />,
@@ -67,7 +67,7 @@ function RunMetadata({ run }: { run: RunPublic }) {
       value: (
         <button
           type="button"
-          className="hover:underline"
+          className="underline underline-offset-2 hover:text-primary"
           onClick={() =>
             navigate({
               to: "/tools/$name",
@@ -109,7 +109,7 @@ function RunMetadata({ run }: { run: RunPublic }) {
         />
       ),
     },
-  ]
+  ];
 
   // The exact database versions the run mounted, so its provenance is visible
   // without opening the command.
@@ -129,7 +129,7 @@ function RunMetadata({ run }: { run: RunPublic }) {
           ))}
         </div>
       ),
-    })
+    });
 
   if (run.shared)
     items.push({
@@ -155,13 +155,13 @@ function RunMetadata({ run }: { run: RunPublic }) {
           </CopyToClipboard>
         </div>
       ),
-    })
+    });
   if (run.shared && run.owner_name)
     items.push({
       icon: <HiOutlineUser />,
       title: "Owner",
       value: <span>{run.owner_name}</span>,
-    })
+    });
   if (run.tags?.length)
     items.push({
       icon: <HiHashtag />,
@@ -178,7 +178,7 @@ function RunMetadata({ run }: { run: RunPublic }) {
           ))}
         </>
       ),
-    })
+    });
 
   return (
     <div className="flex flex-col">
@@ -194,7 +194,7 @@ function RunMetadata({ run }: { run: RunPublic }) {
         </div>
       ))}
     </div>
-  )
+  );
 }
 
-export default RunMetadata
+export default RunMetadata;

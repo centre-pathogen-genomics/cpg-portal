@@ -122,7 +122,7 @@ function FileMetadata({
                 {file.children.map((child) => (
                   <div key={child.id} className="flex justify-between gap-4">
                     <Link
-                      className="text-sm hover:text-primary hover:underline"
+                      className="underline underline-offset-2 hover:text-primary"
                       to="/files/$fileId"
                       params={{ fileId: child.id }}
                       search={{ groupId: file.id }}
