@@ -1,16 +1,17 @@
 import { HiOutlineDocument } from "react-icons/hi2"
-import type { FilePublic } from "../../client"
 import { humanReadableFileSize } from "@/lib/format"
+import type { FilePublic } from "../../client"
 import CopyFileButton from "../Files/CopyFileButton"
 import DownloadFileButton from "../Files/DownloadFileButton"
 import SaveFileButton from "../Files/SaveFileButton"
 
 interface OutputFileProps {
   file: FilePublic
+  runId: string
   copyFile?: boolean
 }
 
-function OutputFile({ file, copyFile }: OutputFileProps) {
+function OutputFile({ file, runId, copyFile }: OutputFileProps) {
   return (
     <div className="overflow-hidden rounded-lg border p-2">
       <div className="flex items-center gap-2">
@@ -33,7 +34,8 @@ function OutputFile({ file, copyFile }: OutputFileProps) {
               <SaveFileButton
                 size="xs"
                 fileId={file.id}
-                saved={file.saved ? file.saved : false}
+                runId={runId}
+                saved={file.saved ?? false}
               />
             )}
           </div>

@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 from sqlalchemy import delete, update
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import func, select
+from sqlmodel import col, func, select
 
 from app import crud
 from app.api.deps import CurrentUser, SessionDep
@@ -84,7 +84,7 @@ def _delete_user_with_owned_data(*, session: SessionDep, user: User) -> None:
     if run_ids:
         session.exec(
             update(File)
-            .where(File.run_id.in_(run_ids), File.owner_id != user.id)
+            .where(col(File.run_id).in_(run_ids), col(File.owner_id) != user.id)
             .values(run_id=None)
         )
     if file_ids:

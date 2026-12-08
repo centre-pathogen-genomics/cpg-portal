@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import HTTPException, Query, status
 from sqlalchemy import and_, desc
-from sqlmodel import Session, func, select
+from sqlmodel import Session, col, func, select
 
 from app import databases as data_service
 from app.api.deps import CurrentUser, SessionDep
@@ -524,12 +524,10 @@ def delete_runs(
     run_ids = [run.id for run in runs]
 
     # Query associated files
-    files_to_preserve = (
-        session.query(File).filter(File.run_id.in_(run_ids), File.saved).all()
-    )
-    files_to_delete = (
-        session.query(File).filter(File.run_id.in_(run_ids), ~File.saved).all()
-    )
+    run_files = col(File.run_id).in_(run_ids)
+    saved = col(File.saved)
+    files_to_preserve = session.exec(select(File).where(run_files, saved)).all()
+    files_to_delete = session.exec(select(File).where(run_files, ~saved)).all()
 
     # Detach preserved files
     for file in files_to_preserve:

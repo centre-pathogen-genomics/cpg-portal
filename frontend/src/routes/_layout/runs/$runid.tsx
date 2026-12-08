@@ -140,7 +140,7 @@ function RunDetailContent({ run }: { run: RunPublic }) {
           <div className="mb-4 flex flex-nowrap overflow-x-auto">
             {run.files.map((file) => (
               <div key={file.id} className="mr-2 mb-2">
-                <OutputFile file={file} copyFile={!isOwner} />
+                <OutputFile file={file} runId={run.id} copyFile={!isOwner} />
               </div>
             ))}
           </div>

@@ -1451,10 +1451,13 @@ export const uninstallDatabaseVersionQueryKey = (options: Options<DatabasesUnins
 
 /**
  * Uninstall Database Version
- * Remove an installed version's bytes; tools keep their attachment.
+ * Remove a version's bytes; a rolling version is deleted entirely.
  *
- * Runs are refused until a version is installed again, so this is the forced
- * path an administrator uses to reclaim disk.
+ * A pinned version keeps its definition after uninstall, so the exact
+ * upstream snapshot can be installed again. A rolling version is a dated
+ * snapshot of whatever the command fetched: reinstalling it would fetch
+ * different bytes under the old label, so the row is removed. The next
+ * update creates a new snapshot.
  */
 export const uninstallDatabaseVersionOptions = (options: Options<DatabasesUninstallDatabaseVersionData>) => {
     return queryOptions({
@@ -1473,10 +1476,13 @@ export const uninstallDatabaseVersionOptions = (options: Options<DatabasesUninst
 
 /**
  * Uninstall Database Version
- * Remove an installed version's bytes; tools keep their attachment.
+ * Remove a version's bytes; a rolling version is deleted entirely.
  *
- * Runs are refused until a version is installed again, so this is the forced
- * path an administrator uses to reclaim disk.
+ * A pinned version keeps its definition after uninstall, so the exact
+ * upstream snapshot can be installed again. A rolling version is a dated
+ * snapshot of whatever the command fetched: reinstalling it would fetch
+ * different bytes under the old label, so the row is removed. The next
+ * update creates a new snapshot.
  */
 export const uninstallDatabaseVersionMutation = (options?: Partial<Options<DatabasesUninstallDatabaseVersionData>>): UseMutationOptions<DatabasesUninstallDatabaseVersionResponse, AxiosError<DatabasesUninstallDatabaseVersionError>, Options<DatabasesUninstallDatabaseVersionData>> => {
     const mutationOptions: UseMutationOptions<DatabasesUninstallDatabaseVersionResponse, AxiosError<DatabasesUninstallDatabaseVersionError>, Options<DatabasesUninstallDatabaseVersionData>> = {

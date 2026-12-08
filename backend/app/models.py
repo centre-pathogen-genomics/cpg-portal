@@ -1086,8 +1086,8 @@ class File(FileBase, table=True):
     )
     owner_id: uuid.UUID = Field(foreign_key="user.id", nullable=False)
     owner: User = Relationship(back_populates="files")
-    run_id: uuid.UUID = Field(foreign_key="run.id", nullable=True)
-    run: Run = Relationship(back_populates="files")
+    run_id: uuid.UUID | None = Field(default=None, foreign_key="run.id")
+    run: Run | None = Relationship(back_populates="files")
     created_at: datetime = Field(default_factory=_utcnow_naive, nullable=False)
     # Any change to the row, e.g. a rename, moves this.
     updated_at: datetime = Field(

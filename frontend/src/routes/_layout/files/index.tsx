@@ -126,9 +126,10 @@ function FileActionsMenu({ file }: FileActionsMenuProps) {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: () => FilesService.deleteFile({ path: { id: file.id } }),
+    mutationFn: () =>
+      FilesService.deleteFile({ path: { id: file.id }, throwOnError: true }),
     onSuccess: () => {
-      showToast("Success", "File deleted successfully.", "success")
+      showToast("Success", "File removed from My Files.", "success")
       setDeleteOpen(false)
     },
     onError: () => {
@@ -138,6 +139,7 @@ function FileActionsMenu({ file }: FileActionsMenuProps) {
       queryClient.invalidateQueries({ queryKey: ["files"] })
       queryClient.invalidateQueries({ queryKey: ["files-count"] })
       queryClient.invalidateQueries({ queryKey: [{ _id: "getFilesStats" }] })
+      queryClient.invalidateQueries({ queryKey: [{ _id: "runsReadRun" }] })
     },
   })
 
@@ -231,7 +233,7 @@ function FileActionsMenu({ file }: FileActionsMenuProps) {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title="Delete File"
-        description={`Are you sure you want to delete ${file.name}? This action cannot be undone.`}
+        description={`Remove ${file.name} from My Files? Run outputs will remain in their runs. Other files will be permanently deleted.`}
         confirmLabel="Delete"
         pending={deleteMutation.isPending}
         onConfirm={() => deleteMutation.mutate()}
@@ -292,13 +294,16 @@ function FilesActionsMenu({
     mutationFn: async (mode: BulkDeleteMode) => {
       if (mode === "selected") {
         await Promise.all(
-          selectedIds.map((id) => FilesService.deleteFile({ path: { id } })),
+          selectedIds.map((id) =>
+            FilesService.deleteFile({ path: { id }, throwOnError: true }),
+          ),
         )
         return
       }
       // "All" means everything the current filters match, not every file the
       // user owns.
       await FilesService.deleteFiles({
+        throwOnError: true,
         query:
           mode === "current"
             ? {
@@ -314,7 +319,7 @@ function FilesActionsMenu({
       })
     },
     onSuccess: () => {
-      showToast("Success", "Files deleted successfully.", "success")
+      showToast("Success", "Files removed from My Files.", "success")
       onDeleted()
       setDeleteMode(null)
     },
@@ -325,6 +330,7 @@ function FilesActionsMenu({
       queryClient.invalidateQueries({ queryKey: ["files"] })
       queryClient.invalidateQueries({ queryKey: ["files-count"] })
       queryClient.invalidateQueries({ queryKey: [{ _id: "getFilesStats" }] })
+      queryClient.invalidateQueries({ queryKey: [{ _id: "runsReadRun" }] })
     },
   })
 

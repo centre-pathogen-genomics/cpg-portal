@@ -13,13 +13,16 @@ from app import crud
 from app.api.routes.files import (
     create_group,
     create_pair,
+    delete_file,
     delete_files,
     get_current_file_types,
     read_files,
+    save_file,
 )
+from app.api.routes.runs import read_run
 from app.core.config import settings
 from app.crud import rename_file as rename_file_crud
-from app.models import File, User, UserCreate
+from app.models import File, Run, RunStatus, Tool, User, UserCreate
 from tests.utils.user import create_random_user, user_authentication_headers
 from tests.utils.utils import random_email, random_lower_string
 
@@ -392,6 +395,90 @@ def test_delete_files_filters_by_ids(db: Session) -> None:
     assert db.get(File, visible.id) is None
     assert db.get(File, hidden.id) is not None
     assert db.get(File, unsaved.id) is not None
+
+
+@pytest.mark.parametrize("mode", ["single", "bulk", "group"])
+def test_delete_saved_run_output_preserves_run_file(
+    db: Session, tmp_path: Path, mode: str
+) -> None:
+    owner = create_random_user(db)
+    tool = Tool(name=f"tool-{random_lower_string()}", command="true", owner_id=owner.id)
+    run = Run(tool=tool, owner_id=owner.id, status=RunStatus.completed)
+    output_path = tmp_path / "output.txt"
+    output_path.write_bytes(b"run output")
+    output = File(
+        name=output_path.name,
+        file_type="text",
+        owner_id=owner.id,
+        location=str(output_path),
+        run=run,
+        size=output_path.stat().st_size,
+    )
+    upload_path = tmp_path / "upload.txt"
+    upload_path.write_bytes(b"uploaded file")
+    upload = File(
+        name=upload_path.name,
+        file_type="text",
+        owner_id=owner.id,
+        location=str(upload_path),
+        size=upload_path.stat().st_size,
+        saved=True,
+    )
+    db.add_all([output, upload])
+    db.commit()
+    run_id, output_id, upload_id = run.id, output.id, upload.id
+
+    try:
+        save_file(session=db, current_user=owner, id=output_id)
+        listed = read_files(
+            session=db, current_user=owner, order_by="name", name=None, types=[]
+        )
+        assert {file.id for file in listed.data} == {output_id, upload_id}
+
+        if mode == "bulk":
+            delete_files(
+                session=db,
+                current_user=owner,
+                ids=[output_id, upload_id],
+                name=None,
+                types=[],
+            )
+        elif mode == "group":
+            group = create_group(
+                session=db,
+                current_user=owner,
+                name="group",
+                file_ids=[output_id, upload_id],
+            )
+            delete_file(session=db, current_user=owner, id=group.id)
+        else:
+            delete_file(session=db, current_user=owner, id=output_id)
+            delete_file(session=db, current_user=owner, id=upload_id)
+
+        listed = read_files(
+            session=db, current_user=owner, order_by="name", name=None, types=[]
+        )
+        assert listed.data == []
+        run_result = read_run(session=db, current_user=owner, id=run_id)
+        assert [(file.id, file.saved) for file in run_result.files] == [
+            (output_id, False)
+        ]
+        assert output_path.read_bytes() == b"run output"
+        assert db.get(File, upload_id) is None
+        assert not upload_path.exists()
+
+        save_file(session=db, current_user=owner, id=output_id)
+        listed = read_files(
+            session=db, current_user=owner, order_by="name", name=None, types=[]
+        )
+        assert [file.id for file in listed.data] == [output_id]
+    finally:
+        for file in db.exec(select(File).where(File.owner_id == owner.id)).all():
+            db.delete(file)
+        db.delete(run)
+        db.delete(tool)
+        db.delete(owner)
+        db.commit()
 
 
 def test_get_current_file_types_includes_only_current_saved_top_level_types(

@@ -956,10 +956,13 @@ export class DatabasesService {
     
     /**
      * Uninstall Database Version
-     * Remove an installed version's bytes; tools keep their attachment.
+     * Remove a version's bytes; a rolling version is deleted entirely.
      *
-     * Runs are refused until a version is installed again, so this is the forced
-     * path an administrator uses to reclaim disk.
+     * A pinned version keeps its definition after uninstall, so the exact
+     * upstream snapshot can be installed again. A rolling version is a dated
+     * snapshot of whatever the command fetched: reinstalling it would fetch
+     * different bytes under the old label, so the row is removed. The next
+     * update creates a new snapshot.
      */
     public static uninstallDatabaseVersion<ThrowOnError extends boolean = false>(options: Options<DatabasesUninstallDatabaseVersionData, ThrowOnError>) {
         return (options.client ?? _heyApiClient).post<DatabasesUninstallDatabaseVersionResponses, DatabasesUninstallDatabaseVersionErrors, ThrowOnError>({

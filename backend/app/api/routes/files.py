@@ -540,27 +540,31 @@ def copy_file(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) -> 
     return new_children[0]
 
 
+def _remove_from_my_files(session: SessionDep, file_metadata: File) -> None:
+    if file_metadata.run_id is not None:
+        file_metadata.saved = False
+        return
+    if file_metadata.location:
+        Path(file_metadata.location).unlink(missing_ok=True)
+    session.delete(file_metadata)
+
+
 @router.delete("/{id}")
 def delete_file(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) -> Any:
     """
     Delete file.
     """
-    file_metadata: File = session.get(File, id)
+    file_metadata = session.get(File, id)
     if not file_metadata:
         raise HTTPException(status_code=404, detail="File not found")
     if file_metadata.owner_id != current_user.id:
         raise HTTPException(status_code=400, detail="Not enough permissions")
     try:
-        files_to_delete = [file_metadata]
-        if file_metadata.children:
-            files_to_delete.extend(file_metadata.children)
-        for file_to_delete in files_to_delete:
-            if file_to_delete.location:
-                file_path = Path(file_to_delete.location)
-                if file_path.exists():
-                    file_path.unlink()
-            session.delete(file_to_delete)
-            session.commit()
+        if file_metadata.run_id is None:
+            for child in file_metadata.children:
+                _remove_from_my_files(session, child)
+        _remove_from_my_files(session, file_metadata)
+        session.commit()
     except Exception:
         raise HTTPException(status_code=500, detail="Failed to delete file")
     return Message(message="File deleted successfully")
@@ -594,12 +598,7 @@ def delete_files(
     files = session.exec(select(File).where(base_where)).all()
     try:
         for file_metadata in files:
-            # remove file
-            if file_metadata.location:
-                file_path = Path(file_metadata.location)
-                if file_path.exists():
-                    file_path.unlink()
-            session.delete(file_metadata)
+            _remove_from_my_files(session, file_metadata)
         session.commit()
     except Exception:
         raise HTTPException(status_code=500, detail="Failed to delete files")
