@@ -439,7 +439,35 @@ first start; Linux builds are not signed.
 `.github/workflows/runner-release.yml` runs this on every published release: it
 builds the four platforms on matching runners, builds both runtime images with
 QEMU on `ubuntu-22.04`, and attaches the archives to the release. The macOS jobs
-need the five signing secrets above as repository secrets.
+need the five signing secrets above as repository secrets. A manual
+`workflow_dispatch` run does the same builds without publishing a release and
+leaves the archives as workflow artifacts.
+
+A release tag must name the runner version the app reports, because the
+`<platform>.json` the portal announces is written from `runner/package.json`.
+Runner releases use a `runner-` tag prefix (`runner-1.0.3`, also accepted as
+`runner-v1.0.3`); the workflow only builds for those tags and refuses a version
+mismatch before building anything. So the order is: bump `runner/package.json`,
+commit, then publish a release tagged `runner-1.0.3`; check locally with
+`runner/scripts/check-release-version.sh runner-1.0.3`. Portal releases keep
+their own tags and do not rebuild the runner.
+
+The portal serves whatever is in `RUNNER_ARTIFACTS_DIR`, so a build is not
+linked to a deployment until its archives are placed there. Install a published
+release's artifacts on the host:
+
+```
+runner/scripts/fetch-release-artifacts.sh                     # latest runner- tag
+runner/scripts/fetch-release-artifacts.sh --tag runner-1.0.4  # a chosen release
+```
+
+It downloads the release's `<platform>.zip`/`<platform>.json` and runtime
+tarballs, verifies the runtime checksums before replacing anything, keeps the
+app build it replaces in `apps/previous` (for `GET /runner/app/<platform>/previous`),
+and installs the rest in place. The backend reads the directory per request, so
+no restart is needed. Pass `--dir` when the compose volume points elsewhere.
+Manual workflow runs are not release assets, so this script only handles
+published releases; their archives have to be downloaded from the Actions run.
 
 What the app does on the visitor's machine is deliberately unprivileged. On
 first start it checks Docker Desktop (macOS and Windows) or Docker Engine
