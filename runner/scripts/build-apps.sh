@@ -247,7 +247,7 @@ package_mac() {
     printf 'Unsigned build: macOS requires right-click → Open\n'
   else
     codesign --verify --deep --strict --verbose=2 "${app}"
-    notarize_zip="$(mktemp -t cpg-notarize)"
+    notarize_zip="$(mktemp -t cpg-notarize.XXXXXXXXXX)"
     ditto -c -k --keepParent "${app}" "${notarize_zip}"
     xcrun notarytool submit "${notarize_zip}" \
       --apple-id "${APPLE_ID}" \

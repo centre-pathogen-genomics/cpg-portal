@@ -131,7 +131,7 @@ MARKER="${TREE}/.sidecar.json"
 
 # Dependency set, exactly as locked. `--no-emit-project` leaves the sidecar's
 # own code out: `sync_source` copies it, so a source edit never reinstalls deps.
-requirements="$(mktemp -t cpg-sidecar-requirements)"
+requirements="$(mktemp -t cpg-sidecar-requirements.XXXXXXXXXX)"
 trap 'rm -f "${requirements}"' EXIT
 (
   cd "${SIDECAR_DIR}"
