@@ -59,6 +59,7 @@ const formSchema = z
       .int()
       .min(1, { message: "Max CPUs must be at least 1" }),
     is_active: z.boolean().optional(),
+    email_verified: z.boolean().optional(),
   })
   .refine((data) => !data.password || data.password === data.confirm_password, {
     message: "The passwords don't match",
@@ -89,6 +90,7 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
       max_storage_files: user.max_storage_files ?? 300,
       max_cpus: user.max_cpus ?? 4,
       is_active: user.is_active,
+      email_verified: user.email_verified,
     },
   })
 
@@ -324,6 +326,24 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
                       />
                     </FormControl>
                     <FormLabel className="font-normal">Is active?</FormLabel>
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="email_verified"
+                render={({ field }) => (
+                  <FormItem className="flex items-center gap-3 space-y-0">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                    <FormLabel className="font-normal">
+                      Email confirmed?
+                    </FormLabel>
                   </FormItem>
                 )}
               />

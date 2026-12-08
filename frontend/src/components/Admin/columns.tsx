@@ -10,6 +10,20 @@ export type UserTableData = UserPublic & {
   isCurrentUser: boolean
 }
 
+export type UserStatus = "active" | "pending" | "unconfirmed"
+
+/** Inactive accounts either still owe an email confirmation or wait for an admin. */
+export function userStatus(user: UserPublic): UserStatus {
+  if (user.is_active) return "active"
+  return user.email_verified ? "pending" : "unconfirmed"
+}
+
+const STATUS_LABELS: Record<UserStatus, string> = {
+  active: "Active",
+  pending: "Awaiting approval",
+  unconfirmed: "Email unconfirmed",
+}
+
 export const columns: ColumnDef<UserTableData>[] = [
   {
     accessorKey: "full_name",
@@ -51,19 +65,24 @@ export const columns: ColumnDef<UserTableData>[] = [
   {
     accessorKey: "is_active",
     header: "Status",
-    cell: ({ row }) => (
-      <div className="flex items-center gap-2">
-        <span
-          className={cn(
-            "size-2 rounded-full",
-            row.original.is_active ? "bg-green-500" : "bg-gray-400",
-          )}
-        />
-        <span className={row.original.is_active ? "" : "text-muted-foreground"}>
-          {row.original.is_active ? "Active" : "Inactive"}
-        </span>
-      </div>
-    ),
+    cell: ({ row }) => {
+      const status = userStatus(row.original)
+      return (
+        <div className="flex items-center gap-2">
+          <span
+            className={cn(
+              "size-2 rounded-full",
+              status === "active" && "bg-green-500",
+              status === "pending" && "bg-amber-500",
+              status === "unconfirmed" && "bg-gray-400",
+            )}
+          />
+          <span className={status === "active" ? "" : "text-muted-foreground"}>
+            {STATUS_LABELS[status]}
+          </span>
+        </div>
+      )
+    },
   },
   {
     accessorKey: "created_at",

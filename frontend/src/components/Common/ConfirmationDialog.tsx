@@ -44,8 +44,10 @@ export function ConfirmationDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
-        <form onSubmit={submit}>
-          <DialogHeader>
+        {/* min-w-0 lets the form shrink inside the dialog grid; long
+            unbroken values (emails, domains) wrap instead of overflowing. */}
+        <form onSubmit={submit} className="min-w-0">
+          <DialogHeader className="wrap-anywhere">
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription asChild>
               <div>{description}</div>

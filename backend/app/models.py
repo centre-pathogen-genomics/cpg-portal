@@ -2,10 +2,10 @@ import secrets
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import EmailStr
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import UniqueConstraint, event
 from sqlalchemy.dialects.postgresql import JSONB as JSON
 from sqlalchemy.orm import RelationshipProperty
 from sqlmodel import (
@@ -17,6 +17,8 @@ from sqlmodel import (
     SQLModel,
     String,
 )
+
+from app.core.email_policy import canonicalize_email
 
 
 # Link tables for many-to-many relationships
@@ -120,6 +122,9 @@ class Permission(SQLModel, table=True):
 class UserBase(SQLModel):
     email: EmailStr = Field(unique=True, index=True, max_length=255)
     is_active: bool = True
+    # Set once the user follows the emailed activation link. Signups whose
+    # address is not on the allowlist stay inactive until an admin approves.
+    email_verified: bool = True
     is_superuser: bool = False
     full_name: str | None = Field(default=None, max_length=255)
     max_runs: int = 10
@@ -142,8 +147,10 @@ class UserCreate(SQLModel):
     email: EmailStr = Field(unique=True, index=True, max_length=255)
     password: str = Field(min_length=8, max_length=40)
     full_name: str | None = Field(default=None, max_length=255)
-    # The signup flow creates accounts inactive until the emailed link is used.
+    # The signup flow creates accounts inactive and unverified until the
+    # emailed link is used; admin-created accounts are trusted.
     is_active: bool = True
+    email_verified: bool = True
 
 
 class UserRegister(SQLModel):
@@ -165,6 +172,7 @@ class UserUpdate(SQLModel):
     password: str | None = Field(default=None, min_length=8, max_length=40)
     full_name: str | None = Field(default=None, max_length=255)
     is_active: bool | None = None
+    email_verified: bool | None = None
     max_runs: int | None = None
     max_cpus: int | None = None
     max_storage: int | None = None
@@ -186,6 +194,10 @@ class User(UserBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     hashed_password: str
     created_at: datetime = Field(default_factory=_utcnow_naive, nullable=False)
+    # The mailbox behind `email` (see app/core/email_policy.py), unique so
+    # aliases like user+1@ cannot enroll twice. Kept in sync with `email` by
+    # the mapper listeners below, for every insert and update path.
+    email_canonical: str = Field(default="", unique=True, index=True, max_length=255)
     # Embedded in access tokens. Changing it revokes every outstanding session.
     token_version: int = Field(default_factory=new_token_version, nullable=False)
     favourite_tools: list[Tool] = Relationship(
@@ -197,6 +209,47 @@ class User(UserBase, table=True):
     direct_permissions: list[Permission] = Relationship(
         back_populates="users", link_model=UserPermission
     )
+
+
+@event.listens_for(User, "before_insert")
+@event.listens_for(User, "before_update")
+def _sync_email_canonical(_mapper: Any, _connection: Any, target: User) -> None:
+    target.email_canonical = canonicalize_email(target.email)
+
+
+class SignupAllowlistEntryBase(SQLModel):
+    # An email address, @domain, or .domain (domain plus subdomains); see
+    # app/core/email_policy.py. Stored normalised.
+    pattern: str = Field(min_length=2, max_length=255)
+    note: str | None = Field(default=None, max_length=255)
+
+
+class SignupAllowlistEntryCreate(SignupAllowlistEntryBase):
+    pass
+
+
+class SignupAllowlistEntry(SignupAllowlistEntryBase, table=True):
+    """Addresses whose self-signups activate without admin approval."""
+
+    __tablename__ = "signup_allowlist_entry"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    pattern: str = Field(unique=True, index=True, max_length=255)
+    created_at: datetime = Field(default_factory=_utcnow_naive, nullable=False)
+    created_by_id: uuid.UUID | None = Field(
+        default=None, foreign_key="user.id", ondelete="SET NULL"
+    )
+
+
+class SignupAllowlistEntryPublic(SignupAllowlistEntryBase):
+    id: uuid.UUID
+    created_at: datetime
+    created_by_id: uuid.UUID | None
+
+
+class SignupAllowlistEntriesPublic(SQLModel):
+    data: list[SignupAllowlistEntryPublic]
+    count: int
 
 
 class AuthTokenPurpose(StrEnum):
@@ -297,6 +350,11 @@ class UserAccessUpdate(SQLModel):
 # Generic message
 class Message(SQLModel):
     message: str
+
+
+class AccountActivation(Message):
+    # False when the email is confirmed but an admin still has to approve.
+    is_active: bool
 
 
 DEFAULT_LLM_MODEL = "gemini-2.5-flash"
@@ -512,9 +570,7 @@ class Database(DatabaseBase, table=True):
     )
     versioning: Versioning = Field(
         default=Versioning.rolling,
-        sa_column=Column(
-            Enum(Versioning, name="databaseversioning"), nullable=False
-        ),
+        sa_column=Column(Enum(Versioning, name="databaseversioning"), nullable=False),
     )
     created_at: datetime = Field(default_factory=_utcnow_naive, nullable=False)
 

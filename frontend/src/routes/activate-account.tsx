@@ -20,14 +20,20 @@ function ActivateAccount() {
   const mutation = useMutation({
     mutationFn: async () => {
       if (!token) throw new Error("No activation token found.")
-      return UsersService.activateAccount({ query: { token } })
+      const response = await UsersService.activateAccount({
+        query: { token },
+        throwOnError: true,
+      })
+      return response.data
     },
-    onSuccess: () =>
-      showToast(
-        "Account Activated",
-        "Your account has been successfully activated!",
-        "success",
-      ),
+    onSuccess: (activation) =>
+      activation.is_active
+        ? showToast(
+            "Account Activated",
+            "Your account has been successfully activated!",
+            "success",
+          )
+        : showToast("Email Confirmed", activation.message, "success"),
     onError: (error) =>
       showToast(
         "Activation Failed",
@@ -49,7 +55,7 @@ function ActivateAccount() {
             <LoaderCircle className="size-8 animate-spin" />
           </>
         )}
-        {mutation.isSuccess && (
+        {mutation.isSuccess && mutation.data.is_active && (
           <>
             <p>
               Your account has been successfully activated. You can now log in.
@@ -58,6 +64,12 @@ function ActivateAccount() {
               <a href="/login">Go to Login</a>
             </Button>
           </>
+        )}
+        {mutation.isSuccess && !mutation.data.is_active && (
+          <p>
+            Thanks for confirming your email. An administrator still has to
+            approve your account; you can log in once they have.
+          </p>
         )}
         {mutation.isError && (
           <>

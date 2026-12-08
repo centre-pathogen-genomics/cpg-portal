@@ -3,21 +3,23 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query"
+import { getRouteApi } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
 import { Eye, MoreVertical, Search, Trash2 } from "lucide-react"
 import { Suspense, useCallback, useMemo, useState } from "react"
 
-import {
-  type UserPublic,
-  UsersService,
-} from "@/client"
+import { type UserPublic, UsersService } from "@/client"
 import {
   getSystemStatsQueryKey,
   readUsersOptions,
   readUsersQueryKey,
 } from "@/client/@tanstack/react-query.gen"
 import AddUser from "@/components/Admin/AddUser"
-import { columns, type UserTableData } from "@/components/Admin/columns"
+import {
+  columns,
+  type UserTableData,
+  userStatus,
+} from "@/components/Admin/columns"
 import DetailPanel from "@/components/Admin/DetailPanel"
 import type { DrilldownSelection } from "@/components/Admin/shared"
 import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog"
@@ -47,7 +49,16 @@ function getUsersQueryOptions() {
   return readUsersOptions({ query: { skip: 0, limit: 10000 } })
 }
 
-type UserStatusFilter = "all" | "active" | "inactive"
+export const USER_STATUS_FILTERS = [
+  "all",
+  "active",
+  "inactive",
+  "pending",
+  "unconfirmed",
+] as const
+export type UserStatusFilter = (typeof USER_STATUS_FILTERS)[number]
+
+const usersRoute = getRouteApi("/_layout/admin/users")
 
 function UsersTableContent({
   onSelectUser,
@@ -58,7 +69,10 @@ function UsersTableContent({
   const queryClient = useQueryClient()
   const showToast = useCustomToast()
   const [search, setSearch] = useState("")
-  const [statusFilter, setStatusFilter] = useState<UserStatusFilter>("all")
+  const { status: initialStatus } = usersRoute.useSearch()
+  const [statusFilter, setStatusFilter] = useState<UserStatusFilter>(
+    initialStatus ?? "all",
+  )
   const [deleteVisibleOpen, setDeleteVisibleOpen] = useState(false)
   const [visibleTableUsers, setVisibleTableUsers] = useState<UserTableData[]>(
     [],
@@ -75,11 +89,16 @@ function UsersTableContent({
   const filteredTableData = useMemo(() => {
     const query = search.trim().toLowerCase()
     return tableData.filter((user) => {
-      if (statusFilter === "active" && !user.is_active) return false
-      if (statusFilter === "inactive" && user.is_active) return false
+      const status = userStatus(user)
+      if (statusFilter === "inactive" && status === "active") return false
+      if (
+        statusFilter !== "all" &&
+        statusFilter !== "inactive" &&
+        statusFilter !== status
+      )
+        return false
       if (!query) return true
       const role = user.is_superuser ? "superuser" : "user"
-      const status = user.is_active ? "active" : "inactive"
       return [user.full_name ?? "", user.email, role, status].some((value) =>
         value.toLowerCase().includes(query),
       )
@@ -172,6 +191,8 @@ function UsersTableContent({
             <option value="all">All statuses</option>
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
+            <option value="pending">Awaiting approval</option>
+            <option value="unconfirmed">Email unconfirmed</option>
           </select>
         </div>
         <div className="flex items-center gap-3 sm:justify-end">

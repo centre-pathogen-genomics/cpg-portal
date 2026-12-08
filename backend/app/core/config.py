@@ -5,16 +5,18 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import (
     AnyUrl,
     BeforeValidator,
+    EmailStr,
     HttpUrl,
     PostgresDsn,
     computed_field,
     model_validator,
 )
 from pydantic_core import MultiHostUrl
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 def parse_cors(v: Any) -> list[str] | str:
+    """Split a comma-separated .env value; JSON lists pass through."""
     if isinstance(v, str) and not v.startswith("["):
         return [i.strip() for i in v.split(",")]
     elif isinstance(v, list | str):
@@ -108,6 +110,11 @@ class Settings(BaseSettings):
     # When False the route answers 403 and accounts can only be created by an
     # administrator.
     USERS_OPEN_REGISTRATION: bool = True
+    # Who is told when a self-signup outside the allowlist confirms its email
+    # and waits for approval. Comma-separated in .env; empty sends nothing.
+    SIGNUP_APPROVAL_NOTIFY_EMAILS: Annotated[
+        list[EmailStr], NoDecode, BeforeValidator(parse_cors)
+    ] = []
     # Rate limits for public auth endpoints, enforced through a Redis-backed
     # limiter shared across the uvicorn workers (see app/core/rate_limit.py).
     # Login and password recovery are keyed per account (the submitted email,
@@ -132,6 +139,7 @@ class Settings(BaseSettings):
             return self.RATE_LIMIT_ENABLED
         # Local development (and the test suite) logs in and signs up freely.
         return self.ENVIRONMENT != "local"
+
     # Runs are sampled for CPU, memory, threads and I/O while they
     # execute. The series is halved whenever it passes the cap.
     RUN_METRICS_INTERVAL: float = 5.0

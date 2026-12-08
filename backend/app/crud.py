@@ -9,6 +9,7 @@ from sqlalchemy import delete
 from sqlmodel import Session, col, func, select
 
 from app.core.config import settings
+from app.core.email_policy import canonicalize_email, is_allowlisted
 from app.core.security import get_password_hash, verify_password
 from app.models import (
     AuthToken,
@@ -17,6 +18,7 @@ from app.models import (
     FilesStatistics,
     FileType,
     Role,
+    SignupAllowlistEntry,
     User,
     UserCreate,
     UserRole,
@@ -148,6 +150,17 @@ def get_user_by_email(*, session: Session, email: str) -> User | None:
     statement = select(User).where(User.email == email)
     session_user = session.exec(statement).first()
     return session_user
+
+
+def get_user_by_mailbox(*, session: Session, email: str) -> User | None:
+    """The account using the same mailbox, e.g. user+tag@ or a Gmail dot variant."""
+    statement = select(User).where(User.email_canonical == canonicalize_email(email))
+    return session.exec(statement).first()
+
+
+def is_signup_allowlisted(*, session: Session, email: str) -> bool:
+    patterns = session.exec(select(SignupAllowlistEntry.pattern)).all()
+    return is_allowlisted(email, list(patterns))
 
 
 def authenticate(*, session: Session, email: str, password: str) -> User | None:

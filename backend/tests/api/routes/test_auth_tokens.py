@@ -13,7 +13,13 @@ from sqlmodel import Session, select
 from app import crud
 from app.core.config import settings
 from app.core.security import ALGORITHM, create_access_token, verify_password
-from app.models import AuthToken, AuthTokenPurpose, User, UserCreate
+from app.models import (
+    AuthToken,
+    AuthTokenPurpose,
+    SignupAllowlistEntry,
+    User,
+    UserCreate,
+)
 from tests.utils.user import user_authentication_headers
 from tests.utils.utils import random_email, random_lower_string
 
@@ -276,6 +282,9 @@ def test_recovery_issues_nothing_for_inactive_user(
 def test_signup_then_activate_once(client: TestClient, db: Session) -> None:
     email = random_email()
     password = random_lower_string()
+    entry = SignupAllowlistEntry(pattern=email)
+    db.add(entry)
+    db.commit()
     r = client.post(
         f"{API}/users/signup",
         json={"email": email, "password": password, "full_name": "New Person"},
@@ -288,6 +297,8 @@ def test_signup_then_activate_once(client: TestClient, db: Session) -> None:
         session=db, user=user, purpose=AuthTokenPurpose.ACTIVATE
     )
     r = client.get(f"{API}/users/activate", params={"token": token})
+    db.delete(entry)
+    db.commit()
     assert r.status_code == 200
     db.refresh(user)
     assert user.is_active is True

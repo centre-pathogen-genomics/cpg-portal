@@ -20,6 +20,7 @@ from app.core.rbac import (
 from app.core.security import get_password_hash, verify_password
 from app.core.turnstile import verify_turnstile
 from app.models import (
+    AccountActivation,
     AuthTokenPurpose,
     File,
     Message,
@@ -40,7 +41,12 @@ from app.models import (
 from app.utils import (
     generate_account_activation_email,
     generate_new_account_email,
+    generate_signup_pending_approval_email,
     send_email,
+)
+
+PENDING_APPROVAL_MESSAGE = (
+    "Email confirmed. Your account is awaiting administrator approval."
 )
 
 router = PermissionAPIRouter(resource="users")
@@ -117,21 +123,30 @@ def _delete_user_with_owned_data(*, session: SessionDep, user: User) -> None:
 
 
 @router.get("/", action="list", response_model=UsersPublic)
-def read_users(session: SessionDep, skip: int = 0, limit: int = 100) -> Any:
+def read_users(
+    session: SessionDep, skip: int = 0, limit: int = 100, pending: bool = False
+) -> Any:
     """
     Retrieve users, newest first.
 
     The order matters to the admin table: it asks for a page of users and
     filters them in the browser, so without it a new account can fall outside
-    the page and be impossible to find.
+    the page and be impossible to find. `pending` keeps only accounts that
+    confirmed their email and await admin approval.
     """
 
     count_statement = select(func.count()).select_from(User)
+    statement = select(User)
+    if pending:
+        is_pending = (
+            col(User.email_verified).is_(True),
+            col(User.is_active).is_(False),
+        )
+        count_statement = count_statement.where(*is_pending)
+        statement = statement.where(*is_pending)
     count = session.exec(count_statement).one()
 
-    statement = (
-        select(User).order_by(User.created_at.desc()).offset(skip).limit(limit)
-    )
+    statement = statement.order_by(User.created_at.desc()).offset(skip).limit(limit)
     users = session.exec(statement).all()
 
     return UsersPublic(data=users, count=count)
@@ -142,7 +157,7 @@ def create_user(*, session: SessionDep, user_in: UserCreate) -> Any:
     """
     Create new user.
     """
-    user = crud.get_user_by_email(session=session, email=user_in.email)
+    user = crud.get_user_by_mailbox(session=session, email=user_in.email)
     if user:
         raise HTTPException(
             status_code=400,
@@ -174,7 +189,7 @@ def update_user_me(
     """
 
     if user_in.email:
-        existing_user = crud.get_user_by_email(session=session, email=user_in.email)
+        existing_user = crud.get_user_by_mailbox(session=session, email=user_in.email)
         if existing_user and existing_user.id != current_user.id:
             raise HTTPException(
                 status_code=409, detail="User with this email already exists"
@@ -238,16 +253,15 @@ def delete_user_me(session: SessionDep, current_user: CurrentUser) -> Any:
 
 
 @router.post("/signup", public=True, response_model=UserPublic)
-def register_user(
-    session: SessionDep, user_in: UserRegister, request: Request
-) -> Any:
+def register_user(session: SessionDep, user_in: UserRegister, request: Request) -> Any:
     """
     Register a new inactive user and send them an account activation email.
+
+    Two addresses on one mailbox (user+tag@, Gmail dot variants) count as the
+    same account.
     """
     if not settings.USERS_OPEN_REGISTRATION:
-        raise HTTPException(
-            status_code=403, detail="Registration is closed"
-        )
+        raise HTTPException(status_code=403, detail="Registration is closed")
     # The signup bucket is a single global counter shared by every account: an
     # email can enroll at most once, so keying by email would only count doomed
     # re-submissions. This bounds the deployment-wide account-creation rate.
@@ -264,7 +278,7 @@ def register_user(
         request.client.host if request.client else None,
         action=settings.TURNSTILE_ACTION,
     )
-    existing_user = crud.get_user_by_email(session=session, email=user_in.email)
+    existing_user = crud.get_user_by_mailbox(session=session, email=user_in.email)
     if existing_user:
         raise HTTPException(
             status_code=400,
@@ -273,6 +287,7 @@ def register_user(
 
     user_create = UserCreate.model_validate(user_in)
     user_create.is_active = False
+    user_create.email_verified = False
     try:
         user = crud.create_user(session=session, user_create=user_create)
     except IntegrityError:
@@ -304,13 +319,15 @@ def register_user(
 
 
 @router.get("/activate", public=True)
-def activate_account(token: str, session: SessionDep) -> Message:
+def activate_account(token: str, session: SessionDep) -> AccountActivation:
     """
-    Activate user account from confirmation email token.
+    Confirm a user's email from the activation link.
 
     The token is random, single-use and stored server-side (hashed), so it
     cannot be forged and a replay (or a token from the password-reset flow)
-    is rejected.
+    is rejected. Addresses on the signup allowlist are activated at once; the
+    rest stay inactive until an admin approves them, and the addresses in
+    SIGNUP_APPROVAL_NOTIFY_EMAILS are told.
     """
     user = crud.consume_auth_token(
         session=session, token=token, purpose=AuthTokenPurpose.ACTIVATE
@@ -318,10 +335,25 @@ def activate_account(token: str, session: SessionDep) -> Message:
     if not user:
         raise HTTPException(status_code=400, detail="Invalid or expired token")
 
-    user.is_active = True
+    user.email_verified = True
+    if not user.is_active and crud.is_signup_allowlisted(
+        session=session, email=user.email
+    ):
+        user.is_active = True
     session.add(user)
     session.commit()
-    return Message(message="User activated successfully.")
+    if user.is_active:
+        return AccountActivation(message="User activated successfully.", is_active=True)
+
+    if settings.emails_enabled:
+        email_data = generate_signup_pending_approval_email(user.email)
+        for admin_email in settings.SIGNUP_APPROVAL_NOTIFY_EMAILS:
+            send_email(
+                email_to=admin_email,
+                subject=email_data.subject,
+                html_content=email_data.html_content,
+            )
+    return AccountActivation(message=PENDING_APPROVAL_MESSAGE, is_active=False)
 
 
 @router.get("/{user_id}", response_model=UserPublic)
@@ -370,7 +402,7 @@ def update_user(
             detail="The superuser account is managed by the server",
         )
     if user_in.email:
-        existing_user = crud.get_user_by_email(session=session, email=user_in.email)
+        existing_user = crud.get_user_by_mailbox(session=session, email=user_in.email)
         if existing_user and existing_user.id != user_id:
             raise HTTPException(
                 status_code=409, detail="User with this email already exists"

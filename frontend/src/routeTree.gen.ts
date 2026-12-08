@@ -31,6 +31,7 @@ import { Route as LayoutRunsRunidRouteImport } from './routes/_layout/runs/$runi
 import { Route as LayoutFilesFileIdRouteImport } from './routes/_layout/files/$fileId'
 import { Route as LayoutAdminUsersRouteImport } from './routes/_layout/admin.users'
 import { Route as LayoutAdminOperationsRouteImport } from './routes/_layout/admin.operations'
+import { Route as LayoutAdminAllowlistRouteImport } from './routes/_layout/admin.allowlist'
 import { Route as LayoutToolsNameEditRouteImport } from './routes/_layout/tools/$name_.edit'
 
 const StreamRoute = StreamRouteImport.update({
@@ -142,6 +143,11 @@ const LayoutAdminOperationsRoute = LayoutAdminOperationsRouteImport.update({
   path: '/operations',
   getParentRoute: () => LayoutAdminRoute,
 } as any)
+const LayoutAdminAllowlistRoute = LayoutAdminAllowlistRouteImport.update({
+  id: '/allowlist',
+  path: '/allowlist',
+  getParentRoute: () => LayoutAdminRoute,
+} as any)
 const LayoutToolsNameEditRoute = LayoutToolsNameEditRouteImport.update({
   id: '/tools/$name_/edit',
   path: '/tools/$name/edit',
@@ -161,6 +167,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof LayoutAdminRouteWithChildren
   '/rbac': typeof LayoutRbacRoute
   '/settings': typeof LayoutSettingsRoute
+  '/admin/allowlist': typeof LayoutAdminAllowlistRoute
   '/admin/operations': typeof LayoutAdminOperationsRoute
   '/admin/users': typeof LayoutAdminUsersRoute
   '/files/$fileId': typeof LayoutFilesFileIdRoute
@@ -184,6 +191,7 @@ export interface FileRoutesByTo {
   '/rbac': typeof LayoutRbacRoute
   '/settings': typeof LayoutSettingsRoute
   '/': typeof LayoutIndexRoute
+  '/admin/allowlist': typeof LayoutAdminAllowlistRoute
   '/admin/operations': typeof LayoutAdminOperationsRoute
   '/admin/users': typeof LayoutAdminUsersRoute
   '/files/$fileId': typeof LayoutFilesFileIdRoute
@@ -210,6 +218,7 @@ export interface FileRoutesById {
   '/_layout/rbac': typeof LayoutRbacRoute
   '/_layout/settings': typeof LayoutSettingsRoute
   '/_layout/': typeof LayoutIndexRoute
+  '/_layout/admin/allowlist': typeof LayoutAdminAllowlistRoute
   '/_layout/admin/operations': typeof LayoutAdminOperationsRoute
   '/_layout/admin/users': typeof LayoutAdminUsersRoute
   '/_layout/files/$fileId': typeof LayoutFilesFileIdRoute
@@ -236,6 +245,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/rbac'
     | '/settings'
+    | '/admin/allowlist'
     | '/admin/operations'
     | '/admin/users'
     | '/files/$fileId'
@@ -259,6 +269,7 @@ export interface FileRouteTypes {
     | '/rbac'
     | '/settings'
     | '/'
+    | '/admin/allowlist'
     | '/admin/operations'
     | '/admin/users'
     | '/files/$fileId'
@@ -284,6 +295,7 @@ export interface FileRouteTypes {
     | '/_layout/rbac'
     | '/_layout/settings'
     | '/_layout/'
+    | '/_layout/admin/allowlist'
     | '/_layout/admin/operations'
     | '/_layout/admin/users'
     | '/_layout/files/$fileId'
@@ -464,6 +476,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutAdminOperationsRouteImport
       parentRoute: typeof LayoutAdminRoute
     }
+    '/_layout/admin/allowlist': {
+      id: '/_layout/admin/allowlist'
+      path: '/allowlist'
+      fullPath: '/admin/allowlist'
+      preLoaderRoute: typeof LayoutAdminAllowlistRouteImport
+      parentRoute: typeof LayoutAdminRoute
+    }
     '/_layout/tools/$name_/edit': {
       id: '/_layout/tools/$name_/edit'
       path: '/tools/$name/edit'
@@ -475,12 +494,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface LayoutAdminRouteChildren {
+  LayoutAdminAllowlistRoute: typeof LayoutAdminAllowlistRoute
   LayoutAdminOperationsRoute: typeof LayoutAdminOperationsRoute
   LayoutAdminUsersRoute: typeof LayoutAdminUsersRoute
   LayoutAdminIndexRoute: typeof LayoutAdminIndexRoute
 }
 
 const LayoutAdminRouteChildren: LayoutAdminRouteChildren = {
+  LayoutAdminAllowlistRoute: LayoutAdminAllowlistRoute,
   LayoutAdminOperationsRoute: LayoutAdminOperationsRoute,
   LayoutAdminUsersRoute: LayoutAdminUsersRoute,
   LayoutAdminIndexRoute: LayoutAdminIndexRoute,
