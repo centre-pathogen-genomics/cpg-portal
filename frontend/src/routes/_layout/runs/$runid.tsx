@@ -27,13 +27,14 @@ import DeleteRunButton from "../../../components/Runs/DeleteRunButton";
 import EditRunName from "../../../components/Runs/EditableRunName";
 import OutputAccordion from "../../../components/Runs/OutputAccordion";
 import OutputFile from "../../../components/Runs/OutputFile";
-import RerunRunButton from "../../../components/Runs/RerunRunButton";
+import ReuseRunSettingsButton from "../../../components/Runs/ReuseRunSettingsButton";
 import RunMetadata from "../../../components/Runs/RunMetadata";
 import RunProfiler from "../../../components/Runs/RunProfiler";
 import RunTimeline from "../../../components/Runs/RunTimeline";
 import ShareRunButton from "../../../components/Runs/ShareRunButton";
 import useAuth from "../../../hooks/useAuth";
 import useRunLogs from "../../../hooks/useRunLogs";
+import useRunToolVersion from "../../../hooks/useRunToolVersion";
 
 export const Route = createFileRoute("/_layout/runs/$runid")({
   component: Run,
@@ -97,6 +98,7 @@ function RunDetailContent({ run }: { run: RunPublic }) {
   const navigate = useNavigate({ from: Route.fullPath });
   const origin = useLocation({ select: (location) => location.state.runOrigin });
   const backLink = getRunBackLink(run, origin);
+  const reuseVersion = useRunToolVersion(run);
   const { user } = useAuth();
   const [llmSummary, setLlmSummary] = useState<string | null>(
     run.llm_summary || null,
@@ -123,7 +125,18 @@ function RunDetailContent({ run }: { run: RunPublic }) {
         </Link>
         <div className="flex shrink-0 items-center gap-2">
           {isOwner && <ShareRunButton run={run} />}
-          {isOwner && <RerunRunButton run={run} />}
+          {isOwner && (
+            <ReuseRunSettingsButton
+              onClick={() =>
+                void navigate({
+                  to: "/tools/$name",
+                  params: { name: run.tool.name },
+                  search: { rerun: run.id, version: reuseVersion },
+                  resetScroll: true,
+                })
+              }
+            />
+          )}
           {isOwner &&
             (["running", "pending"].includes(run.status) ? (
               <CancelRunButton run_id={run.id} />

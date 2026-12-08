@@ -73,7 +73,7 @@ import {
 export const Route = createFileRoute("/_layout/tools/$name")({
   // The plain name path shows the default version of the stack.
   component: () => <Tool />,
-  // The run page's Rerun button sends the run to prefill this form from. The
+  // Reuse Settings sends the source run to prefill this form from. The
   // key stays optional so links to this page need no search object.
   validateSearch: (
     search: Record<string, unknown>,
@@ -727,7 +727,7 @@ export function Tool() {
       replace: true,
     })
   }, [name, version, versions, rerunRunId, navigate])
-  // The run a Rerun brought here, whose parameters prefill the form.
+  // Reuse the saved parameters from the source run.
   const { data: rerunRun } = useQuery({
     ...readRunOptions({ path: { id: rerunRunId ?? "" } }),
     enabled: !!rerunRunId && !!tool,
@@ -926,6 +926,7 @@ export function Tool() {
           </p>
         )}
         <RunToolForm
+          key={rerunRunId}
           toolId={tool.id}
           params={tool.params || []}
           status={tool.status}
@@ -940,6 +941,7 @@ export function Tool() {
               ? { ...rerunRun.params, ...(rerunRun.param_files ?? {}) }
               : undefined
           }
+          initialRunName={rerunRun?.name}
           initialTags={rerunRun?.tags ?? undefined}
           initialThreads={rerunRun?.cpus ?? undefined}
           onSuccess={(run) =>

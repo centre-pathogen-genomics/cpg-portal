@@ -116,6 +116,7 @@ interface RunToolFormProps {
    * at its default.
    */
   initialValues?: Record<string, unknown>;
+  initialRunName?: string | null;
   initialTags?: string[];
   /** The threads the run being repeated used, clamped to the range now. */
   initialThreads?: number | null;
@@ -136,6 +137,7 @@ const RunToolForm = ({
   maxCpus,
   defaultCpus,
   initialValues,
+  initialRunName,
   initialTags,
   initialThreads,
 }: RunToolFormProps) => {
@@ -144,7 +146,8 @@ const RunToolForm = ({
   const { user } = useAuth();
   const [tags, setTags] = useState<string[]>(initialTags ?? []);
   const [emailOnFinished, setEmailOnFinished] = useState(false);
-  const [runName, setRunName] = useState<string | null>(null);
+  const [runNameOverride, setRunNameOverride] = useState<string | null>(null);
+  const runName = runNameOverride ?? initialRunName;
   const [uploading, setUploading] = useState(false);
 
   // The file pickers need the files a tool's file parameters may choose from.
@@ -396,7 +399,8 @@ const RunToolForm = ({
               <Input
                 id="CPG_PORTAL_RUN_NAME"
                 disabled={isDisabled}
-                onChange={(event) => setRunName(event.target.value)}
+                value={runName ?? ""}
+                onChange={(event) => setRunNameOverride(event.target.value)}
               />
             </div>
             <div>

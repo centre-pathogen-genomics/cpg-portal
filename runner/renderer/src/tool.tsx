@@ -68,7 +68,7 @@ import {
 } from "./contracts";
 import { openExternal, openPath, pickDirectory } from "./lib/desktop";
 import { portalToolUrl, portalUrl } from "./lib/portal";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import cpgLogo from "./assets/cpg-logo.png";
 
 const FIELD_ERROR =
@@ -176,6 +176,7 @@ function RunBlocker({
 
 export function ToolPage({ toolId }: { toolId: string }) {
   const navigate = useNavigate();
+  const rerunId = useSearch({ strict: false, select: ({ rerun }) => rerun });
   const [tool, setTool] = useState<ToolConfig | null>(null);
   const [status, setStatus] = useState<StatusPayload | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -196,12 +197,18 @@ export function ToolPage({ toolId }: { toolId: string }) {
   const [loadingTool, setLoadingTool] = useState(false);
   const pendingTool = useRef(toolId);
   const [installDismissed, setInstallDismissed] = useState(false);
-  const [runName, setRunName] = useState("");
+  const [runNameOverride, setRunNameOverride] = useState<string | null>(null);
+  const [confirmOverwrite, setConfirmOverwrite] = useState<
+    ((confirmed: boolean) => void) | null
+  >(null);
   const [descriptionOpen, setDescriptionOpen] = useState(false);
   // The selected tool tab, so the run settings' warning can link to Databases.
   const [activeTab, setActiveTab] = useState<ToolTab>("configure");
   const images = useToolImages();
   const [rerunRun, setRerunRun] = useState<RunRecord | null>(null);
+  const runName = runNameOverride ?? rerunRun?.name ?? "";
+  const outputName = runName.trim();
+  const reusesRunName = outputName !== "" && outputName === rerunRun?.name?.trim();
   const [asideWidth, setAsideWidth] = useState(readAsideWidth);
   const asideWidthRef = useRef(asideWidth);
   asideWidthRef.current = asideWidth;
@@ -309,10 +316,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
   useEffect(() => {
     pendingTool.current = toolId;
     setLoadingTool(true);
-    setRunName("");
     setInstallDismissed(false);
-    setRerunRun(null);
-    setRerunChecked(true);
     setForcedDoctor(null);
     setDescriptionOpen(false);
     // Each tool opens on Configure; another tool may have no Databases tab.
@@ -373,19 +377,28 @@ export function ToolPage({ toolId }: { toolId: string }) {
     return () => observer.disconnect();
   }, [descriptionOpen, tool?.description]);
 
-  // A rerun arrives as ?rerun=<run id>: its values prefill the form.
   useEffect(() => {
-    const rerunId = new URLSearchParams(window.location.search).get("rerun");
-    if (!rerunId) {
-      setRerunChecked(true);
-      return;
-    }
+    setRunNameOverride(null);
+    setRerunRun(null);
+    setRerunChecked(!rerunId);
+    if (!rerunId) return;
+
+    let current = true;
     void api
       .get<RunRecord>(`/runs/${rerunId}`)
-      .then((record) => setRerunRun(record))
-      .catch(() => toast.error("Could not load the run to repeat"))
-      .finally(() => setRerunChecked(true));
-  }, []);
+      .then((record) => {
+        if (current) setRerunRun(record);
+      })
+      .catch(() => {
+        if (current) toast.error("Could not load the run settings");
+      })
+      .finally(() => {
+        if (current) setRerunChecked(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [toolId, rerunId]);
 
   const runGroups = runDataGroups(databaseOptions);
   const effectiveDoctor = forcedDoctor ?? status?.doctor ?? null;
@@ -408,6 +421,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
 
   const canRun =
     !!settings &&
+    rerunChecked &&
     doctorReady &&
     installState === "installed" &&
     !status?.installing &&
@@ -437,6 +451,12 @@ export function ToolPage({ toolId }: { toolId: string }) {
     params: Record<string, unknown>;
     cpus: number;
   }) {
+    if (reusesRunName && settings?.overwrite_output) {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      setConfirmOverwrite(() => resolve);
+      if (!(await promise)) return;
+    }
+
     const databases: Record<string, string> = {};
     for (const group of runGroups) {
       const key = dataSelection[group.mount];
@@ -448,7 +468,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
       const record = await api.post<RunRecord>("/runs", {
         params,
         cpus,
-        name: runName.trim() || undefined,
+        name: outputName || undefined,
         databases: Object.keys(databases).length ? databases : undefined,
       });
       void navigate({
@@ -630,7 +650,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
       {/* A new tool starts with its own params and a fresh form: its values,
           the rerun prefill and the picked CPUs all belong to one tool. */}
       <ToolRunForm
-        key={tool.id}
+        key={`${tool.id}:${rerunId ?? ""}`}
         formKey={tool.id}
         params={tool.params}
         minCpus={tool.min_cpus}
@@ -672,13 +692,15 @@ export function ToolPage({ toolId }: { toolId: string }) {
           <div>
             <Label htmlFor="CPG_RUNNER_RUN_NAME">Run name</Label>
             <p className="mt-1 mb-2 text-sm text-foreground/70">
-              Optional, named automatically if left blank
+              {reusesRunName
+                ? "Runner names the output folder after the run. Change the name to keep the original outputs."
+                : "Optional, named automatically if left blank"}
             </p>
             <Input
               id="CPG_RUNNER_RUN_NAME"
               value={runName}
               disabled={!canRun}
-              onChange={(event) => setRunName(event.target.value)}
+              onChange={(event) => setRunNameOverride(event.target.value)}
             />
           </div>
         }
@@ -914,6 +936,22 @@ export function ToolPage({ toolId }: { toolId: string }) {
         )}
       />
 
+      <ConfirmationDialog
+        open={confirmOverwrite !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            confirmOverwrite?.(false);
+            setConfirmOverwrite(null);
+          }
+        }}
+        title="Replace the existing output folder?"
+        description="Overwrite existing folder is on. Keeping this run name can replace its previous outputs. Close this dialog and change the name to keep those files."
+        confirmLabel="Replace and Run"
+        onConfirm={() => {
+          confirmOverwrite?.(true);
+          setConfirmOverwrite(null);
+        }}
+      />
       <DockerSetupDialog
         open={!!effectiveDoctor && !effectiveDoctor.ready}
         doctor={effectiveDoctor}

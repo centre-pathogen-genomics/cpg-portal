@@ -1,9 +1,10 @@
 import { useNavigate } from "@tanstack/react-router"
-import { FolderOpen, RotateCcw } from "lucide-react"
+import { FolderOpen } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog"
 import OutputAccordion from "@/components/Runs/OutputAccordion"
+import ReuseRunSettingsButton from "@/components/Runs/ReuseRunSettingsButton"
 import RunTime from "@/components/Runs/RunTime"
 import RunTimeline from "@/components/Runs/RunTimeline"
 import StatusBadge from "@/components/Runs/StatusBadge"
@@ -204,11 +205,7 @@ export function RunPage({ toolId, runId }: { toolId: string; runId: string }) {
             </div>
             <div className="flex gap-2">
               {record && !inProgress && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-label="Rerun this run"
+                <ReuseRunSettingsButton
                   onClick={() =>
                     void navigate({
                       to: "/t/$toolId/tool",
@@ -216,10 +213,7 @@ export function RunPage({ toolId, runId }: { toolId: string; runId: string }) {
                       search: { rerun: record.id },
                     })
                   }
-                >
-                  <RotateCcw />
-                  Rerun
-                </Button>
+                />
               )}
               {inProgress && (
                 <Button
