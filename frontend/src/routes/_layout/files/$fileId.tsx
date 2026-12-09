@@ -1,45 +1,45 @@
-import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { Suspense } from "react";
-import { ErrorBoundary } from "react-error-boundary";
-import { BsFileEarmarkText } from "react-icons/bs";
-import { HiOutlineDocument, HiOutlineFolder } from "react-icons/hi";
-import { HiCalendarDays, HiOutlinePlay, HiOutlineTag } from "react-icons/hi2";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import { humanReadableFileSize } from "@/lib/format";
-import type { FileDetailPublic } from "../../../client";
-import { readFileOptions } from "../../../client/@tanstack/react-query.gen";
-import DeleteFileButton from "../../../components/Files/DeleteFileButton";
-import DownloadAllFilesButton from "../../../components/Files/DownloadAllFilesButton";
-import DownloadFileButton from "../../../components/Files/DownloadFileButton";
-import EditableFileName from "../../../components/Files/EditableFileName";
-import FileSourceRunLink from "../../../components/Files/FileSourceRunLink";
+import { useQuery } from "@tanstack/react-query"
+import { createFileRoute, Link } from "@tanstack/react-router"
+import { Suspense } from "react"
+import { ErrorBoundary } from "react-error-boundary"
+import { BsFileEarmarkText } from "react-icons/bs"
+import { HiOutlineDocument, HiOutlineFolder } from "react-icons/hi"
+import { HiCalendarDays, HiOutlinePlay, HiOutlineTag } from "react-icons/hi2"
+import { Badge } from "@/components/ui/badge"
+import { Skeleton } from "@/components/ui/skeleton"
+import { humanReadableFileSize } from "@/lib/format"
+import type { FileDetailPublic } from "../../../client"
+import { readFileOptions } from "../../../client/@tanstack/react-query.gen"
+import DeleteFileButton from "../../../components/Files/DeleteFileButton"
+import DownloadAllFilesButton from "../../../components/Files/DownloadAllFilesButton"
+import DownloadFileButton from "../../../components/Files/DownloadFileButton"
+import EditableFileName from "../../../components/Files/EditableFileName"
+import FileSourceRunLink from "../../../components/Files/FileSourceRunLink"
 import FileRenderer, {
   PreviewLoading,
-} from "../../../components/Render/FileRenderer";
-import { portalRenderable } from "../../../components/Render/portalFileLoader";
-import SendNewickToTrakkaButton from "../../../components/Render/SendNewickToTrakkaButton";
-import { humanReadableDate } from "../../../utils";
+} from "../../../components/Render/FileRenderer"
+import { portalRenderable } from "../../../components/Render/portalFileLoader"
+import SendNewickToTrakkaButton from "../../../components/Render/SendNewickToTrakkaButton"
+import { humanReadableDate } from "../../../utils"
 
 export const Route = createFileRoute("/_layout/files/$fileId")({
   component: FileDetail,
   validateSearch: (search: Record<string, unknown>) => ({
     groupId: (search.groupId as string) || undefined,
   }),
-});
+})
 
 function FileMetadata({
   file,
   groupId,
 }: {
-  file: FileDetailPublic;
-  groupId?: string;
+  file: FileDetailPublic
+  groupId?: string
 }) {
   const items: Array<{
-    icon: React.ReactNode;
-    title: string;
-    value: React.ReactNode;
+    icon: React.ReactNode
+    title: string
+    value: React.ReactNode
   }> = [
     {
       icon: file.is_group ? <HiOutlineFolder /> : <HiOutlineDocument />,
@@ -122,7 +122,7 @@ function FileMetadata({
           },
         ]
       : []),
-  ];
+  ]
   return (
     <div className="flex flex-col">
       {items.map(({ icon, title, value }) => (
@@ -137,7 +137,7 @@ function FileMetadata({
         </div>
       ))}
     </div>
-  );
+  )
 }
 
 function FileDetailSkeleton() {
@@ -147,19 +147,19 @@ function FileDetailSkeleton() {
       <Skeleton className="h-10 w-full" />
       <Skeleton className="h-[200px] w-full" />
     </div>
-  );
+  )
 }
 
 function FileDetailContent() {
-  const { fileId } = Route.useParams();
-  const { groupId } = Route.useSearch();
+  const { fileId } = Route.useParams()
+  const { groupId } = Route.useSearch()
   const { data: file, isPending } = useQuery({
     ...readFileOptions({ path: { id: fileId } }),
     throwOnError: true,
-  });
+  })
 
   if (isPending || !file) {
-    return <FileDetailSkeleton />;
+    return <FileDetailSkeleton />
   }
 
   return (
@@ -216,7 +216,7 @@ function FileDetailContent() {
         </>
       )}
     </div>
-  );
+  )
 }
 
 function FileDetail() {
@@ -232,7 +232,7 @@ function FileDetail() {
         <FileDetailContent />
       </ErrorBoundary>
     </div>
-  );
+  )
 }
 
-export default FileDetail;
+export default FileDetail

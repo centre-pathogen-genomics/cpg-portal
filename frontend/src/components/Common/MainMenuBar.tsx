@@ -1,30 +1,30 @@
-import { Link, useRouterState } from "@tanstack/react-router";
-import { Menu } from "lucide-react";
-import { useState } from "react";
-import { Appearance } from "@/components/Common/Appearance";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Link, useRouterState } from "@tanstack/react-router"
+import { Menu } from "lucide-react"
+import { useState } from "react"
+import { Appearance } from "@/components/Common/Appearance"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
-} from "@/components/ui/sheet";
-import { hasPermission } from "@/lib/permissions";
-import { cn } from "@/lib/utils";
-import Logo from "/assets/images/cpg-logo.png";
-import Icon from "/assets/images/cpg-logo-icon.png";
-import useAuth from "../../hooks/useAuth";
-import PortalSearch from "./PortalSearch";
-import SidebarItems from "./SidebarItems";
-import UserMenu from "./UserMenu";
+} from "@/components/ui/sheet"
+import { hasPermission } from "@/lib/permissions"
+import { cn } from "@/lib/utils"
+import Logo from "/assets/images/cpg-logo.png"
+import Icon from "/assets/images/cpg-logo-icon.png"
+import useAuth from "../../hooks/useAuth"
+import PortalSearch from "./PortalSearch"
+import SidebarItems from "./SidebarItems"
+import UserMenu from "./UserMenu"
 
 function MainMenuBar() {
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const { user: currentUser } = useAuth();
-  const pathname = useRouterState().location.pathname;
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const { user: currentUser } = useAuth()
+  const pathname = useRouterState().location.pathname
 
-  const signedIn = currentUser !== undefined;
+  const signedIn = currentUser !== undefined
 
   const userItems = signedIn
     ? [
@@ -39,14 +39,14 @@ function MainMenuBar() {
         },
         { title: "About", path: "/about" },
       ]
-    : [{ title: "About", path: "/about" }];
+    : [{ title: "About", path: "/about" }]
 
-  const items = [...userItems];
+  const items = [...userItems]
   if (currentUser?.is_superuser) {
-    items.push({ title: "Admin", path: "/admin" });
+    items.push({ title: "Admin", path: "/admin" })
   }
   if (hasPermission(currentUser, "rbac:read")) {
-    items.push({ title: "Access", path: "/rbac" });
+    items.push({ title: "Access", path: "/rbac" })
   }
   if (hasPermission(currentUser, "runner:download")) {
     items.push({
@@ -54,7 +54,7 @@ function MainMenuBar() {
       path: "/local-runner",
       isNew: true,
       newTab: false,
-    });
+    })
   }
 
   return (
@@ -78,11 +78,11 @@ function MainMenuBar() {
             const active =
               title === "Tools"
                 ? pathname === "/" || pathname.startsWith("/tools")
-                : pathname.startsWith(path);
+                : pathname.startsWith(path)
             const className = cn(
               "flex items-center whitespace-nowrap font-semibold text-foreground hover:text-primary",
               active && !newTab && "underline",
-            );
+            )
             return newTab ? (
               <a
                 href={path}
@@ -99,7 +99,7 @@ function MainMenuBar() {
                 {title}
                 {isNew && <Badge className="ml-1">New</Badge>}
               </Link>
-            );
+            )
           })}
         </nav>
       </div>
@@ -141,7 +141,7 @@ function MainMenuBar() {
         </SheetContent>
       </Sheet>
     </header>
-  );
+  )
 }
 
-export default MainMenuBar;
+export default MainMenuBar

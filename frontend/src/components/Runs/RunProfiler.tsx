@@ -7,8 +7,8 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion"
-import type { RunPublic } from "../../client"
 import { humanReadableFileSize } from "@/lib/format"
+import type { RunPublic } from "../../client"
 
 /** One profiler reading the worker took while the run worked. */
 interface Sample {

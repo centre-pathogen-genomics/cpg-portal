@@ -1,4 +1,3 @@
-import type { ReactNode } from "react"
 import {
   BookOpen,
   CircleAlert,
@@ -7,11 +6,12 @@ import {
   Info,
   SlidersHorizontal,
 } from "lucide-react"
+import type { ReactNode } from "react"
+import CodeBlock from "@/components/Common/CodeBlock"
+import RenderMarkdown from "@/components/Common/Markdown"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import CodeBlock from "@/components/Common/CodeBlock"
-import RenderMarkdown from "@/components/Common/Markdown"
 
 /**
  * The fields a tool page's Documentation and Details tabs need. A structural
@@ -67,7 +67,12 @@ function ExternalLinkButton({
 }) {
   if (onOpen) {
     return (
-      <Button type="button" variant="link" className="h-auto p-0" onClick={() => onOpen(url)}>
+      <Button
+        type="button"
+        variant="link"
+        className="h-auto p-0"
+        onClick={() => onOpen(url)}
+      >
         <ExternalLink />
         {label}
       </Button>
@@ -169,7 +174,12 @@ function ReadmeBadges({
   if (tool.license)
     items.push({ label: "license", value: tool.license, tone: "license" })
   if (tool.docs_url)
-    items.push({ label: "docs", value: "docs", url: tool.docs_url, tone: "brand" })
+    items.push({
+      label: "docs",
+      value: "docs",
+      url: tool.docs_url,
+      tone: "brand",
+    })
   if (tool.paper_doi)
     items.push({
       label: "doi",
@@ -235,11 +245,7 @@ function ReadmeBadges({
   )
 }
 
-export type ToolTab =
-  | "configure"
-  | "documentation"
-  | "details"
-  | "databases"
+export type ToolTab = "configure" | "documentation" | "details" | "databases"
 
 /**
  * The tool page's tabs — Configure, Documentation, Details, and Databases when
@@ -356,10 +362,10 @@ export function ToolTabs({
             <ReadmeBadges tool={tool} onOpenExternal={onOpenExternal} />
             {tool.explanation_of_results_markdown && (
               <div className="grid gap-3">
-                <h3 className="text-lg font-semibold">
-                  About the results
-                </h3>
-                <RenderMarkdown markdown={tool.explanation_of_results_markdown} />
+                <h3 className="text-lg font-semibold">About the results</h3>
+                <RenderMarkdown
+                  markdown={tool.explanation_of_results_markdown}
+                />
               </div>
             )}
             {tool.description && (
@@ -384,7 +390,9 @@ export function ToolTabs({
               <span className="text-muted-foreground">Unknown</span>
             )}
           </DetailRow>
-          {tool.license && <DetailRow label="License">{tool.license}</DetailRow>}
+          {tool.license && (
+            <DetailRow label="License">{tool.license}</DetailRow>
+          )}
           {tool.paper_doi && (
             <DetailRow label="Paper">
               <ExternalLinkButton
@@ -436,14 +444,17 @@ export function ToolTabs({
             <DetailRow label="Timeline">
               <div className="flex flex-wrap gap-1.5">
                 {tool.timeline.map((step, index) => (
-                  <Badge key={`${step.title ?? step.name ?? index}-${index}`} variant="secondary">
+                  <Badge
+                    key={`${step.title ?? step.name ?? index}-${index}`}
+                    variant="secondary"
+                  >
                     {step.title ?? step.name}
                   </Badge>
                 ))}
               </div>
             </DetailRow>
           )}
-          
+
           <DetailRow label="CPUs">
             {tool.min_cpus !== undefined
               ? `${tool.min_cpus}–${tool.max_cpus ?? "∞"}${
@@ -468,7 +479,10 @@ export function ToolTabs({
           )}
           {(environment ?? tool.environment) && (
             <DetailRow label="Environment">
-              <CodeBlock code={environment ?? tool.environment ?? ""} language="yaml" />
+              <CodeBlock
+                code={environment ?? tool.environment ?? ""}
+                language="yaml"
+              />
             </DetailRow>
           )}
         </dl>

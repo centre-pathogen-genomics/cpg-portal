@@ -214,10 +214,7 @@ test("The Local Runner page offers the build the current one replaced", async ({
   // A user whose tools stopped working after an update needs the way back.
   await expect(
     page.getByRole("link", { name: "Previous build: v0.9.0" }),
-  ).toHaveAttribute(
-    "href",
-    `${apiUrl}/api/v1/runner/app/linux-x64/previous`,
-  )
+  ).toHaveAttribute("href", `${apiUrl}/api/v1/runner/app/linux-x64/previous`)
 
   await page.unroute(APP_PATTERN)
 })
@@ -240,10 +237,7 @@ test("The rollback link never shows a bare version", async ({ page }) => {
 
   await expect(
     page.getByRole("link", { name: "Previous build", exact: true }),
-  ).toHaveAttribute(
-    "href",
-    `${apiUrl}/api/v1/runner/app/linux-x64/previous`,
-  )
+  ).toHaveAttribute("href", `${apiUrl}/api/v1/runner/app/linux-x64/previous`)
 
   await page.unroute(APP_PATTERN)
 })

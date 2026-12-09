@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Progress } from "@/components/ui/progress"
+import { humanReadableFileSize } from "@/lib/format"
 import type { UserPublic } from "../../client"
 import {
   getFilesStatsOptions,
   readUserMeQueryKey,
 } from "../../client/@tanstack/react-query.gen"
-import { humanReadableFileSize } from "@/lib/format"
 
 interface StorageStatsProps {
   size?: string

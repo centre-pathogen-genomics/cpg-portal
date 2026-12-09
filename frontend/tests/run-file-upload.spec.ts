@@ -77,8 +77,7 @@ async function deleteUploadedFiles(token: string, names: string[]) {
   }
 }
 
-const fasta = (name: string) =>
-  Buffer.from(`>${name}\nACGTACGTACGTACGTACGT\n`)
+const fasta = (name: string) => Buffer.from(`>${name}\nACGTACGTACGTACGTACGT\n`)
 
 const uploadedNames = ["alpha.fasta", "beta.fasta"]
 

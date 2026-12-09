@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query"
 import {
   createFileRoute,
   type HistoryState,
@@ -6,39 +6,39 @@ import {
   linkOptions,
   useLocation,
   useNavigate,
-} from "@tanstack/react-router";
-import { Suspense, useState } from "react";
-import { ErrorBoundary } from "react-error-boundary";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { RunPublic } from "../../../client";
-import { readRunOptions } from "../../../client/@tanstack/react-query.gen";
-import AISummaryButton from "../../../components/AI/AISummary";
-import ReactMarkdown from "../../../components/Common/Markdown";
-import DownloadAllFilesButton from "../../../components/Files/DownloadAllFilesButton";
+} from "@tanstack/react-router"
+import { Suspense, useState } from "react"
+import { ErrorBoundary } from "react-error-boundary"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import type { RunPublic } from "../../../client"
+import { readRunOptions } from "../../../client/@tanstack/react-query.gen"
+import AISummaryButton from "../../../components/AI/AISummary"
+import ReactMarkdown from "../../../components/Common/Markdown"
+import DownloadAllFilesButton from "../../../components/Files/DownloadAllFilesButton"
 import FileRenderer, {
   canRenderFile,
   PreviewLoading,
-} from "../../../components/Render/FileRenderer";
-import { portalRenderable } from "../../../components/Render/portalFileLoader";
-import SendNewickToTrakkaButton from "../../../components/Render/SendNewickToTrakkaButton";
-import CancelRunButton from "../../../components/Runs/CancelRunButton";
-import DeleteRunButton from "../../../components/Runs/DeleteRunButton";
-import EditRunName from "../../../components/Runs/EditableRunName";
-import OutputAccordion from "../../../components/Runs/OutputAccordion";
-import OutputFile from "../../../components/Runs/OutputFile";
-import ReuseRunSettingsButton from "../../../components/Runs/ReuseRunSettingsButton";
-import RunMetadata from "../../../components/Runs/RunMetadata";
-import RunProfiler from "../../../components/Runs/RunProfiler";
-import RunTimeline from "../../../components/Runs/RunTimeline";
-import ShareRunButton from "../../../components/Runs/ShareRunButton";
-import useAuth from "../../../hooks/useAuth";
-import useRunLogs from "../../../hooks/useRunLogs";
-import useRunToolVersion from "../../../hooks/useRunToolVersion";
+} from "../../../components/Render/FileRenderer"
+import { portalRenderable } from "../../../components/Render/portalFileLoader"
+import SendNewickToTrakkaButton from "../../../components/Render/SendNewickToTrakkaButton"
+import CancelRunButton from "../../../components/Runs/CancelRunButton"
+import DeleteRunButton from "../../../components/Runs/DeleteRunButton"
+import EditRunName from "../../../components/Runs/EditableRunName"
+import OutputAccordion from "../../../components/Runs/OutputAccordion"
+import OutputFile from "../../../components/Runs/OutputFile"
+import ReuseRunSettingsButton from "../../../components/Runs/ReuseRunSettingsButton"
+import RunMetadata from "../../../components/Runs/RunMetadata"
+import RunProfiler from "../../../components/Runs/RunProfiler"
+import RunTimeline from "../../../components/Runs/RunTimeline"
+import ShareRunButton from "../../../components/Runs/ShareRunButton"
+import useAuth from "../../../hooks/useAuth"
+import useRunLogs from "../../../hooks/useRunLogs"
+import useRunToolVersion from "../../../hooks/useRunToolVersion"
 
 export const Route = createFileRoute("/_layout/runs/$runid")({
   component: Run,
-});
+})
 
 function RunDetailSkeleton() {
   return (
@@ -47,11 +47,11 @@ function RunDetailSkeleton() {
       <Skeleton className="h-10 w-full" />
       <Skeleton className="h-[200px] w-full" />
     </div>
-  );
+  )
 }
 
 function RunDetail() {
-  const { runid } = Route.useParams();
+  const { runid } = Route.useParams()
   const { data: run, isPending } = useQuery({
     ...readRunOptions({ path: { id: runid } }),
     refetchInterval: (query) =>
@@ -60,13 +60,13 @@ function RunDetail() {
         : false,
     refetchIntervalInBackground: true,
     throwOnError: true,
-  });
+  })
 
   if (isPending || !run) {
-    return <RunDetailSkeleton />;
+    return <RunDetailSkeleton />
   }
 
-  return <RunDetailContent run={run} />;
+  return <RunDetailContent run={run} />
 }
 
 function getRunBackLink(run: RunPublic, origin: HistoryState["runOrigin"]) {
@@ -79,7 +79,7 @@ function getRunBackLink(run: RunPublic, origin: HistoryState["runOrigin"]) {
           params: { fileId: origin.fileId },
           search: { groupId: origin.groupId },
         }),
-      };
+      }
     case "tool":
       return {
         label: run.tool.name,
@@ -88,31 +88,29 @@ function getRunBackLink(run: RunPublic, origin: HistoryState["runOrigin"]) {
           params: { name: run.tool.name },
           search: { version: run.tool_version },
         }),
-      };
+      }
     default:
-      return { label: "My Runs", options: linkOptions({ to: "/runs" }) };
+      return { label: "My Runs", options: linkOptions({ to: "/runs" }) }
   }
 }
 
 function RunDetailContent({ run }: { run: RunPublic }) {
-  const navigate = useNavigate({ from: Route.fullPath });
-  const origin = useLocation({ select: (location) => location.state.runOrigin });
-  const backLink = getRunBackLink(run, origin);
-  const reuseVersion = useRunToolVersion(run);
-  const { user } = useAuth();
+  const navigate = useNavigate({ from: Route.fullPath })
+  const origin = useLocation({ select: (location) => location.state.runOrigin })
+  const backLink = getRunBackLink(run, origin)
+  const reuseVersion = useRunToolVersion(run)
+  const { user } = useAuth()
   const [llmSummary, setLlmSummary] = useState<string | null>(
     run.llm_summary || null,
-  );
-  const { logs, status } = useRunLogs(run);
+  )
+  const { logs, status } = useRunLogs(run)
   // Sharing a run lets others read it, so ownership decides what is shown.
-  const isOwner = run.owner_id === user?.id;
+  const isOwner = run.owner_id === user?.id
   // Every output the renderer can draw gets a tab; the renderer decides what
   // it can show, so size is not a reason to leave one out.
-  const fileTabs = run.files?.filter(canRenderFile) ?? [];
+  const fileTabs = run.files?.filter(canRenderFile) ?? []
   const firstTab =
-    run.tool.llm_summary_enabled && llmSummary
-      ? "llm_summary"
-      : fileTabs[0]?.id;
+    run.tool.llm_summary_enabled && llmSummary ? "llm_summary" : fileTabs[0]?.id
 
   return (
     <div className="w-full max-w-5xl justify-self-center overflow-x-hidden px-2">
@@ -232,7 +230,7 @@ function RunDetailContent({ run }: { run: RunPublic }) {
         resources={<RunProfiler run={run} />}
       />
     </div>
-  );
+  )
 }
 
 function Run() {
@@ -248,7 +246,7 @@ function Run() {
         <RunDetail />
       </ErrorBoundary>
     </div>
-  );
+  )
 }
 
-export default Run;
+export default Run
