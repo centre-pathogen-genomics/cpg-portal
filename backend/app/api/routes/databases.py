@@ -575,8 +575,7 @@ def uninstall_database_version(
         session.commit()
         return Message(
             message=(
-                f"Database `{database.name}` v{version.version} "
-                "uninstalled and deleted"
+                f"Database `{database.name}` v{version.version} uninstalled and deleted"
             )
         )
 

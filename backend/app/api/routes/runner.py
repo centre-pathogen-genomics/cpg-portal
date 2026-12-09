@@ -76,7 +76,7 @@ def _app_version(manifest: Path) -> str:
     """The version a released archive claims, or "" when it claims nothing."""
     try:
         version = json.loads(manifest.read_text()).get("version")
-    except (OSError, ValueError, AttributeError):
+    except OSError, ValueError, AttributeError:
         return ""
     return version if isinstance(version, str) else ""
 
@@ -121,7 +121,9 @@ def read_previous_app(platform: str) -> FileResponse:
     detail = f"No previous build for {platform}"
     if platform not in PLATFORM_IMAGE_ARCH:
         raise HTTPException(status_code=404, detail=detail)
-    path = Path(settings.RUNNER_ARTIFACTS_PATH) / "apps" / "previous" / f"{platform}.zip"
+    path = (
+        Path(settings.RUNNER_ARTIFACTS_PATH) / "apps" / "previous" / f"{platform}.zip"
+    )
     if not path.is_file():
         raise HTTPException(status_code=404, detail=detail)
     return FileResponse(

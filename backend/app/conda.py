@@ -8,16 +8,25 @@ import yaml
 class CondaEnvMangerError(Exception):
     pass
 
+
 class CondaEnvMangerInstallError(CondaEnvMangerError):
     pass
+
 
 class CondaEnvMangerRemoveError(CondaEnvMangerError):
     pass
 
+
 class CondaEnvManger:
     """Conda environment"""
 
-    def __init__(self, path: Path, env_dict: dict, post_install_command: str = None, version: str | None = None):
+    def __init__(
+        self,
+        path: Path,
+        env_dict: dict,
+        post_install_command: str = None,
+        version: str | None = None,
+    ):
         self.env_dict = env_dict
         self.post_install_command = post_install_command
         self.path = path
@@ -38,7 +47,9 @@ class CondaEnvManger:
     def format_with_version(self, s: str) -> str:
         if not self.version:
             return s
-        return s.replace("{{version}}", self.version).replace("{{ version }}", self.version)
+        return s.replace("{{version}}", self.version).replace(
+            "{{ version }}", self.version
+        )
 
     async def _run_command(self, cmd, cwd=None):
         proc = await asyncio.create_subprocess_shell(
@@ -86,16 +97,16 @@ class CondaEnvManger:
     async def update(self) -> str:
         """Run the post-install command again, leaving the environment alone."""
         if not self.path.exists():
-            raise CondaEnvMangerError(
-                f"Conda environment '{self.path}' does not exist"
-            )
+            raise CondaEnvMangerError(f"Conda environment '{self.path}' does not exist")
         if not self.post_install_command:
             return "No post-install command to run."
         return await self._run_post_install()
 
     async def remove(self) -> None:
         if not self.path.exists():
-            raise CondaEnvMangerRemoveError(f"Conda environment '{self.path}' does not exist")
+            raise CondaEnvMangerRemoveError(
+                f"Conda environment '{self.path}' does not exist"
+            )
         command = f"conda env remove --yes -p {self.path}"
         returncode, stdout = await self._run_command(command)
         if returncode != 0:

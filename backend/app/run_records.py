@@ -36,7 +36,7 @@ def _uuid_list(values: Iterable[object]) -> list[uuid.UUID]:
     for item in values:
         try:
             file_id = item if isinstance(item, uuid.UUID) else uuid.UUID(str(item))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             continue
         if file_id not in seen:
             seen.add(file_id)

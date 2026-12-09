@@ -114,7 +114,7 @@ def get_current_user_from_ws_token(
             token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
         )
         token_data = TokenPayload(**payload)
-    except (InvalidTokenError, ValidationError):
+    except InvalidTokenError, ValidationError:
         raise WebSocketException(
             code=status.WS_1008_POLICY_VIOLATION,
             reason="Could not validate credentials",

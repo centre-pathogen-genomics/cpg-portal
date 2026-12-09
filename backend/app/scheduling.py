@@ -105,8 +105,7 @@ async def _dispatch_pending_runs(session: Session) -> list[Run]:
         # in run_tool, and its CPUs must not be counted twice here either.
         claimed = session.execute(
             text(
-                "UPDATE run SET taskiq_id = :tid"
-                " WHERE id = :id AND status = 'pending'"
+                "UPDATE run SET taskiq_id = :tid WHERE id = :id AND status = 'pending'"
             ),
             {"tid": taskiq_task.task_id, "id": run.id},
         )

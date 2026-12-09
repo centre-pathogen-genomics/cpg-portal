@@ -393,9 +393,7 @@ def render_command(
     try:
         return env.from_string(template).render(**escaped)
     except DataNotSelected as exc:
-        raise ValueError(
-            f"Database `{exc}` is not selected for this run"
-        ) from exc
+        raise ValueError(f"Database `{exc}` is not selected for this run") from exc
 
 
 def render_template(template: str, context: Mapping[str, Any]) -> str:

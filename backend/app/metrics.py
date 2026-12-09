@@ -97,7 +97,7 @@ def read_tree(root_pid: int, seen: dict[int, float]) -> TreeReading | None:
                 threads += process.num_threads()
                 try:
                     io = process.io_counters()
-                except (psutil.Error, AttributeError):
+                except psutil.Error, AttributeError:
                     io = None
                 if io is not None:
                     read_bytes += io.read_bytes

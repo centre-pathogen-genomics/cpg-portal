@@ -74,7 +74,9 @@ def verify_turnstile(
         raise _refuse("Turnstile verification failed")
     # Cloudflare's testing keys answer without an action, which is the only case
     # where there is nothing to compare.
-    from_testing_keys = bool((result.get("metadata") or {}).get("result_with_testing_key"))
+    from_testing_keys = bool(
+        (result.get("metadata") or {}).get("result_with_testing_key")
+    )
     if action and not from_testing_keys and result.get("action") != action:
         raise _refuse("Turnstile was solved for a different action")
     if result.get("hostname") not in allowed_hostnames:

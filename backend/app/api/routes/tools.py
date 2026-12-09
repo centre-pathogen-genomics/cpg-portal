@@ -547,9 +547,7 @@ def attach_tool_database(
         existing.default_version_id = pinned.id if pinned is not None else None
         session.add(existing)
     session.flush()
-    _validate_database_command(
-        tool.command, _database_mount_count(session, tool.id)
-    )
+    _validate_database_command(tool.command, _database_mount_count(session, tool.id))
     session.commit()
     return Message(message=f"Database `{database.name}` attached as `{name}`")
 
@@ -960,9 +958,7 @@ def _validate_param_names(params) -> None:
 
 def _database_mount_count(session: Session, tool_id: uuid.UUID) -> int:
     return len(
-        session.exec(
-            select(ToolDatabase).where(ToolDatabase.tool_id == tool_id)
-        ).all()
+        session.exec(select(ToolDatabase).where(ToolDatabase.tool_id == tool_id)).all()
     )
 
 
@@ -977,9 +973,7 @@ def _validate_database_command(command: str | None, count: int) -> None:
     if count < 2 or not command:
         return
     try:
-        variables = meta.find_undeclared_variables(
-            JinjaEnvironment().parse(command)
-        )
+        variables = meta.find_undeclared_variables(JinjaEnvironment().parse(command))
     except TemplateSyntaxError:
         # The command's syntax is surfaced when it is rendered; a broken
         # template is not this check's concern.
@@ -1056,9 +1050,7 @@ def create_tool(
     session.add(tool)
     if tool_in.data:
         _apply_tool_data(session, tool, tool_in.data)
-    _validate_database_command(
-        tool_in.command, _database_mount_count(session, tool.id)
-    )
+    _validate_database_command(tool_in.command, _database_mount_count(session, tool.id))
     _set_tool_default(session, tool, tool_in.is_default or False)
     session.commit()
     session.refresh(tool)
@@ -1362,9 +1354,7 @@ def update_tool(
         session.exec(delete(ToolDatabase).where(ToolDatabase.tool_id == tool.id))
         session.flush()
         _apply_tool_data(session, tool, data_refs)
-    _validate_database_command(
-        tool.command, _database_mount_count(session, tool.id)
-    )
+    _validate_database_command(tool.command, _database_mount_count(session, tool.id))
     if requested_default is not None:
         _set_tool_default(session, tool, bool(requested_default))
     session.commit()

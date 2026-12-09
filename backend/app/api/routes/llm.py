@@ -35,10 +35,10 @@ def get_file_content_for_prompt(file: File, threshold: int = 10000) -> str:
             head_decoded = head.decode("utf-8", errors="replace")
             tail_decoded = tail.decode("utf-8", errors="replace")
             return (
-                head_decoded +
-                "\n\n[...truncated...]\n\n" +
-                tail_decoded +
-                f"\n\n[Preview truncated: file size is {file.size} bytes, showing first {half_preview} bytes and last {half_preview} bytes.]"
+                head_decoded
+                + "\n\n[...truncated...]\n\n"
+                + tail_decoded
+                + f"\n\n[Preview truncated: file size is {file.size} bytes, showing first {half_preview} bytes and last {half_preview} bytes.]"
             )
         else:
             # For smaller files, read the entire content in text mode
@@ -46,11 +46,10 @@ def get_file_content_for_prompt(file: File, threshold: int = 10000) -> str:
                 return f.read()
     return "File type not supported, content not included."
 
+
 class Audience(StrEnum):
     layman = "layman"
     expert = "expert"
-
-
 
 
 @router.post("/summary/{run_id}", action="summarize", response_model=str)
@@ -72,12 +71,13 @@ async def generate_run_summary(
     if run.owner_id != current_user.id:
         raise HTTPException(status_code=400, detail="Not enough permissions")
     if run.tool.llm_summary_enabled is False:
-        raise HTTPException(status_code=400, detail="Summary generation is disabled for this tool")
+        raise HTTPException(
+            status_code=400, detail="Summary generation is disabled for this tool"
+        )
     if run.status in ["pending", "running"]:
         raise HTTPException(status_code=400, detail="Run is not finished yet")
     if run.llm_summary:
         return run.llm_summary
-
 
     default_prompt = """
     --- Description ---
@@ -135,17 +135,25 @@ async def generate_run_summary(
     print(prompt)
     try:
         response = await client.aio.models.generate_content(
-                model=app_settings.llm_model,
-                contents=prompt,
-                config=genai.types.GenerateContentConfig(
-                    system_instruction=f"Acting as bioinformatics expert generate a short summary report of the following analysis. The report should be targeted to a {audience} audience.",
-                )
-            )
+            model=app_settings.llm_model,
+            contents=prompt,
+            config=genai.types.GenerateContentConfig(
+                system_instruction=f"Acting as bioinformatics expert generate a short summary report of the following analysis. The report should be targeted to a {audience} audience.",
+            ),
+        )
     except Exception as e:
         print(e)
-        raise HTTPException(status_code=500, detail="Failed to generate summary. Please try again later.")
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to generate summary. Please try again later.",
+        )
 
-    llm_summary_report = response.text.removeprefix("```markdown").removeprefix("```").removesuffix("```").strip()
+    llm_summary_report = (
+        response.text.removeprefix("```markdown")
+        .removeprefix("```")
+        .removesuffix("```")
+        .strip()
+    )
     run.llm_summary = llm_summary_report
     session.add(run)
     session.commit()
