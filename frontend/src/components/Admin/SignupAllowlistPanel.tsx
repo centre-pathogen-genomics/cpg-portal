@@ -28,6 +28,7 @@ import { handleError, humanReadableDate } from "@/utils"
 
 function describePattern(pattern: string): string {
   if (pattern.startsWith("@")) return `Any address at ${pattern.slice(1)}`
+  if (pattern.includes("*")) return `Domains matching ${pattern}`
   if (pattern.startsWith("."))
     return `Any address at ${pattern.slice(1)} or its subdomains`
   return "This mailbox (including +tags)"
@@ -43,7 +44,7 @@ function AddEntryForm() {
   const mutation = useMutation({
     mutationFn: () =>
       AllowlistService.createSignupAllowlistEntry({
-        body: { pattern, note: note || null },
+        body: { pattern: pattern.trim(), note: note || null },
         throwOnError: true,
       }),
     onSuccess: (response) => {
@@ -59,11 +60,12 @@ function AddEntryForm() {
     },
   })
 
+  const trimmed = pattern.trim()
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    // A suffix admits every address under it, including domains nobody here
-    // controls (.edu, .org), so it needs an explicit confirmation.
-    if (pattern.trim().startsWith(".")) setConfirmOpen(true)
+    // A suffix or wildcard admits every address under it, including domains
+    // nobody here controls (.edu, *.org), so it needs an explicit confirmation.
+    if (trimmed.startsWith(".") || trimmed.includes("*")) setConfirmOpen(true)
     else mutation.mutate()
   }
 
@@ -77,7 +79,7 @@ function AddEntryForm() {
           className="sm:w-[320px]"
           value={pattern}
           onChange={(event) => setPattern(event.target.value)}
-          placeholder="alice@uni.edu, @uni.edu or .uni.edu"
+          placeholder="alice@uni.edu, @uni.edu, .uni.edu or *.edu"
           aria-label="Allowlist pattern"
           required
         />
@@ -100,13 +102,13 @@ function AddEntryForm() {
         title="Allow a whole domain suffix?"
         description={
           <p>
-            <strong>{pattern.trim()}</strong> lets anyone with an address at{" "}
-            {pattern.trim().slice(1)} or any of its subdomains activate an
-            account without approval. Broad suffixes such as .edu or .org admit
-            people you have never heard of; anyone can register a .org domain.
+            <strong>{trimmed}</strong> lets anyone with an address matching it
+            activate an account without approval. Broad patterns such as .edu,
+            *.edu or .org admit people you have never heard of; anyone can
+            register a .org domain.
           </p>
         }
-        confirmLabel="Allow suffix"
+        confirmLabel="Allow pattern"
         confirmVariant="default"
         pending={mutation.isPending}
         onConfirm={() => mutation.mutate()}

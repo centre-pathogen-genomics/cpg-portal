@@ -41,8 +41,8 @@ def create_signup_allowlist_entry(
     entry_in: SignupAllowlistEntryCreate,
 ) -> SignupAllowlistEntry:
     """
-    Add an address, @domain or .domain (with subdomains) to the signup
-    allowlist.
+    Add an address, @domain, .domain (with subdomains) or a * wildcard domain
+    pattern to the signup allowlist.
     """
     try:
         pattern = normalize_pattern(entry_in.pattern)

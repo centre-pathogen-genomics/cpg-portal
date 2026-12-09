@@ -115,6 +115,22 @@ def generate_account_activation_email(
     return EmailData(html_content=html_content, subject=subject)
 
 
+def generate_account_approved_email(email_to: str, username: str) -> EmailData:
+    project_name = settings.PROJECT_NAME
+    subject = f"{project_name} - Account approved"
+    link = f"{settings.FRONTEND_HOST}/login"
+    html_content = render_email_template(
+        template_name="account_approved.html",
+        context={
+            "project_name": project_name,
+            "username": username,
+            "email": email_to,
+            "link": link,
+        },
+    )
+    return EmailData(html_content=html_content, subject=subject)
+
+
 def generate_signup_pending_approval_email(email: str) -> EmailData:
     project_name = settings.PROJECT_NAME
     subject = f"{project_name} - {email} is awaiting approval"

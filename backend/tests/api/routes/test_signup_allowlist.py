@@ -194,3 +194,31 @@ def test_allowlist_requires_permission(
     )
     assert r.status_code == 403
     assert crud.is_signup_allowlisted(session=db, email=f"x{pattern}") is False
+
+
+def test_admin_approval_sends_email(
+    client: TestClient,
+    db: Session,
+    superuser_token_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    email = random_email()
+    password = random_lower_string()
+    assert _signup(client, email, password) == 200
+    monkeypatch.setattr(settings, "SMTP_HOST", "smtp.example.com")
+    monkeypatch.setattr(settings, "SIGNUP_APPROVAL_NOTIFY_EMAILS", [])
+    assert _confirm(client, db, email)["is_active"] is False
+    user = _user(db, email)
+    assert user.email_verified and not user.is_active
+
+    with patch("app.api.routes.users.send_email") as send:
+        r = client.patch(
+            f"{API}/users/{user.id}",
+            headers=superuser_token_headers,
+            json={"is_active": True},
+        )
+    assert r.status_code == 200
+    send.assert_called_once()
+    assert send.call_args.kwargs["email_to"] == email
+    assert "approved" in send.call_args.kwargs["subject"].lower()
+    assert _login(client, email, password).status_code == 200

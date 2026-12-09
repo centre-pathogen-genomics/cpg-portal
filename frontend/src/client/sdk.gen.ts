@@ -2043,8 +2043,8 @@ export class AllowlistService {
     
     /**
      * Create Signup Allowlist Entry
-     * Add an address, @domain or .domain (with subdomains) to the signup
-     * allowlist.
+     * Add an address, @domain, .domain (with subdomains) or a * wildcard domain
+     * pattern to the signup allowlist.
      */
     public static createSignupAllowlistEntry<ThrowOnError extends boolean = false>(options: Options<AllowlistCreateSignupAllowlistEntryData, ThrowOnError>) {
         return (options.client ?? _heyApiClient).post<AllowlistCreateSignupAllowlistEntryResponses, AllowlistCreateSignupAllowlistEntryErrors, ThrowOnError>({

@@ -3001,8 +3001,8 @@ export const createSignupAllowlistEntryQueryKey = (options: Options<AllowlistCre
 
 /**
  * Create Signup Allowlist Entry
- * Add an address, @domain or .domain (with subdomains) to the signup
- * allowlist.
+ * Add an address, @domain, .domain (with subdomains) or a * wildcard domain
+ * pattern to the signup allowlist.
  */
 export const createSignupAllowlistEntryOptions = (options: Options<AllowlistCreateSignupAllowlistEntryData>) => {
     return queryOptions({
@@ -3021,8 +3021,8 @@ export const createSignupAllowlistEntryOptions = (options: Options<AllowlistCrea
 
 /**
  * Create Signup Allowlist Entry
- * Add an address, @domain or .domain (with subdomains) to the signup
- * allowlist.
+ * Add an address, @domain, .domain (with subdomains) or a * wildcard domain
+ * pattern to the signup allowlist.
  */
 export const createSignupAllowlistEntryMutation = (options?: Partial<Options<AllowlistCreateSignupAllowlistEntryData>>): UseMutationOptions<AllowlistCreateSignupAllowlistEntryResponse, AxiosError<AllowlistCreateSignupAllowlistEntryError>, Options<AllowlistCreateSignupAllowlistEntryData>> => {
     const mutationOptions: UseMutationOptions<AllowlistCreateSignupAllowlistEntryResponse, AxiosError<AllowlistCreateSignupAllowlistEntryError>, Options<AllowlistCreateSignupAllowlistEntryData>> = {

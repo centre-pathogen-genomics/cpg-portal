@@ -40,6 +40,7 @@ from app.models import (
 )
 from app.utils import (
     generate_account_activation_email,
+    generate_account_approved_email,
     generate_new_account_email,
     generate_signup_pending_approval_email,
     send_email,
@@ -408,7 +409,22 @@ def update_user(
                 status_code=409, detail="User with this email already exists"
             )
 
+    was_active = db_user.is_active
     db_user = crud.update_user(session=session, db_user=db_user, user_in=user_in)
+    if (
+        not was_active
+        and db_user.is_active
+        and settings.emails_enabled
+        and db_user.email
+    ):
+        email_data = generate_account_approved_email(
+            email_to=db_user.email, username=db_user.email
+        )
+        send_email(
+            email_to=db_user.email,
+            subject=email_data.subject,
+            html_content=email_data.html_content,
+        )
     return db_user
 
 

@@ -66,10 +66,15 @@ function ActivateAccount() {
           </>
         )}
         {mutation.isSuccess && !mutation.data.is_active && (
-          <p>
-            Thanks for confirming your email. An administrator still has to
-            approve your account; you can log in once they have.
-          </p>
+          <>
+            <p>
+              Thanks for confirming your email. An administrator still has to
+              approve your account; you can log in once they have.
+            </p>
+            <Button asChild>
+              <a href="/login">Go to Sign In</a>
+            </Button>
+          </>
         )}
         {mutation.isError && (
           <>
