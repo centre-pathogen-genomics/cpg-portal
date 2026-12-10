@@ -25,6 +25,7 @@ import SendNewickToTrakkaButton from "../../../components/Render/SendNewickToTra
 import CancelRunButton from "../../../components/Runs/CancelRunButton"
 import DeleteRunButton from "../../../components/Runs/DeleteRunButton"
 import EditRunName from "../../../components/Runs/EditableRunName"
+import ExportReportButton from "../../../components/Runs/ExportReportButton"
 import OutputAccordion from "../../../components/Runs/OutputAccordion"
 import OutputFile from "../../../components/Runs/OutputFile"
 import ReuseRunSettingsButton from "../../../components/Runs/ReuseRunSettingsButton"
@@ -123,6 +124,12 @@ function RunDetailContent({ run }: { run: RunPublic }) {
         </Link>
         <div className="flex shrink-0 items-center gap-2">
           {isOwner && <ShareRunButton run={run} />}
+          <ExportReportButton
+            run={run}
+            logs={logs}
+            status={status}
+            llmSummary={llmSummary}
+          />
           {isOwner && (
             <ReuseRunSettingsButton
               onClick={() =>

@@ -1,16 +1,20 @@
-import { useEffect, useMemo } from "react"
+import { useEffect, useState } from "react"
 import { type RenderableFile, useFileBlob } from "./fileSource"
 
 const ImageFile = ({ file }: { file: RenderableFile }) => {
   const blob = useFileBlob(file)
 
-  // One URL per blob, released when the image is swapped out or unmounted.
-  const imageUrl = useMemo(() => URL.createObjectURL(blob), [blob])
+  // Create the URL in an effect: StrictMode runs an effect, cleans it up and
+  // runs it again on mount, so a memoized URL would be revoked while the
+  // <img> still points at it. The second run creates a fresh URL.
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
   useEffect(() => {
-    return () => {
-      URL.revokeObjectURL(imageUrl)
-    }
-  }, [imageUrl])
+    const url = URL.createObjectURL(blob)
+    setImageUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [blob])
+
+  if (!imageUrl) return null
 
   return (
     <img
