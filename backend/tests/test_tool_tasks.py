@@ -206,3 +206,32 @@ def test_install_tool_refuses_an_environment_breaking_the_policy(
     assert tool.status == ToolStatus.failed
     assert "Install refused" in (tool.installation_log or "")
     assert "attacker" in (tool.installation_log or "")
+
+
+def test_install_tool_logs_all_output_when_the_post_install_fails(
+    db: Session, monkeypatch, tmp_path
+) -> None:
+    """A failed post-install keeps the environment's output and its exit status:
+    a command killed or exiting silently has printed nothing else."""
+    tool = _create_tool(db, ToolStatus.install_queued)
+
+    async def fake_mamba(self, cmd, cwd=None, env=None) -> tuple[int, str]:  # noqa: ARG001
+        self.path.mkdir()
+        return 0, "Transaction finished"
+
+    async def killed_post_install(prefix, command) -> tuple[int, str]:  # noqa: ARG001
+        return 137, "[INFO] Will now try install dependencies."
+
+    monkeypatch.setattr(settings, "CONDA_PATH", str(tmp_path))
+    monkeypatch.setattr(CondaEnvManger, "_run_command", fake_mamba)
+    monkeypatch.setattr("app.tasks.post_install_runner", lambda: killed_post_install)
+
+    assert asyncio.run(install_tool(tool.id, session=db)) is False
+
+    db.refresh(tool)
+    assert tool.status == ToolStatus.failed
+    log = tool.installation_log or ""
+    assert "Transaction finished" in log
+    assert "Will now try install dependencies" in log
+    assert "exit code 137, killed by SIGKILL" in log
+    assert not (tmp_path / str(tool.id)).exists()

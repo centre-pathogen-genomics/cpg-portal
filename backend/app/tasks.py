@@ -716,12 +716,15 @@ async def install_tool(
         stdout = await conda_env.create()
         conda_env_pinned = await conda_env.pin()
     except Exception as e:
-        print(f"An error occurred will creating conda environment: {e}")
+        print(f"Installing Tool(id={tool_id}) failed: {e}")
         tool.status = ToolStatus.failed
         tool.installation_log = str(e)
         session.add(tool)
         session.commit()
-        raise e
+        if isinstance(e, CondaEnvMangerError):
+            # An expected failure, recorded in the installation log.
+            return False
+        raise
 
     print(f"Conda environment for Tool(id={tool_id}) created")
     tool.status = ToolStatus.installed

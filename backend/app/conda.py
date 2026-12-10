@@ -1,6 +1,7 @@
 import asyncio
 import os
 import shutil
+import signal
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -9,6 +10,28 @@ from typing import Any
 import yaml
 
 _CONDA_CHANNEL_URL = "https://conda.anaconda.org/"
+
+POST_INSTALL_HEADER = "\n--- POST INSTALL ---\n"
+
+
+def _failure_log(output: str, what: str, returncode: int) -> str:
+    """``output`` of a failed command, followed by how it ended.
+
+    A command can die without printing why (a kill by the OOM killer, a
+    script exiting non-zero silently), so the exit status is the only trace.
+    """
+    reason = f"exit code {returncode}"
+    # Negative: killed while we waited on it; above 128: a shell reporting
+    # its child was killed (apptainer passes that status through).
+    signum = -returncode if returncode < 0 else returncode - 128
+    if signum > 0:
+        try:
+            reason += f", killed by {signal.Signals(signum).name}"
+        except ValueError:
+            pass
+        if signum == signal.SIGKILL:
+            reason += " (out of memory?)"
+    return f"{output}\n\n{what} failed with {reason}".lstrip()
 
 
 def _channel_name(channel: str) -> str:
@@ -148,7 +171,9 @@ class CondaEnvManger:
                 f"{self.activate_command}; {command}", cwd=self.path
             )
         if returncode != 0:
-            raise CondaEnvMangerInstallError(stdout)
+            raise CondaEnvMangerInstallError(
+                _failure_log(stdout, "Post-install command", returncode)
+            )
         return stdout
 
     async def create(self):
@@ -165,19 +190,23 @@ class CondaEnvManger:
                 command, env={**os.environ, "PIP_ONLY_BINARY": ":all:"}
             )
             if returncode != 0:
-                raise CondaEnvMangerInstallError(stdout)
+                raise CondaEnvMangerInstallError(
+                    _failure_log(stdout, "mamba env create", returncode)
+                )
             if self.post_install_command:
                 try:
-                    post_instal_stdout = await self._run_post_install()
-                    post_instal_stdout = f"\n--- POST INSTALL ---\n{post_instal_stdout}"
-                    if stdout is not None:
-                        stdout += post_instal_stdout
-                    else:
-                        stdout = post_instal_stdout
+                    post_install_stdout = await self._run_post_install()
                 except CondaEnvMangerInstallError as e:
                     print(f"Failed to run post install command: {e}")
-                    await self.remove()
-                    raise e
+                    try:
+                        await self.remove()
+                    except CondaEnvMangerRemoveError as remove_error:
+                        print(f"Removing the failed environment failed: {remove_error}")
+                    # The environment's own output belongs in the log too.
+                    raise CondaEnvMangerInstallError(
+                        f"{stdout}{POST_INSTALL_HEADER}{e}"
+                    ) from e
+                stdout += f"{POST_INSTALL_HEADER}{post_install_stdout}"
         return stdout
 
     async def update(self) -> str:
