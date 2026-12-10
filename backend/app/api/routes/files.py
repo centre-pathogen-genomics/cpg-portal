@@ -868,7 +868,9 @@ def rename_file(
     if not file:
         raise HTTPException(status_code=404, detail="File not found")
 
-    if not check_file_access(session, current_user, file):
+    # Like the other write paths, only the owner may change a file: a shared
+    # run lets others read and copy its files, not rename them.
+    if file.owner_id != current_user.id:
         raise HTTPException(status_code=400, detail="Not enough permissions")
 
     if not name.strip():
