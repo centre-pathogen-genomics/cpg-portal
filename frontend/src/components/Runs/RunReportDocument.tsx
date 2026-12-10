@@ -75,14 +75,14 @@ function EmbeddedFileLink({ file }: { file: PortableFile }) {
       data-report-file={file.id}
       className="text-primary underline underline-offset-2"
     >
-      Download
+      Save
     </a>
   )
 }
 
 const FileLoading = () => (
   <span role="status" className="text-muted-foreground">
-    Preparing download…
+    Preparing…
   </span>
 )
 
@@ -95,6 +95,8 @@ function ReportFileCard({
 }) {
   const children =
     file.children && file.children.length > 0 ? file.children : [file]
+  // A group card lists the member files; a single file's name is its heading.
+  const showChildNames = children.length > 1 || children[0]?.id !== file.id
   return (
     <div className="report-block flex flex-col gap-2 rounded-lg border p-3">
       <div className="flex items-baseline justify-between gap-3">
@@ -108,6 +110,9 @@ function ReportFileCard({
       <ul className="flex flex-col gap-1 text-sm">
         {children.map((child) => (
           <li key={child.id} className="flex items-baseline gap-3">
+            {showChildNames && (
+              <span className="mr-auto truncate">{child.name}</span>
+            )}
             <Suspense fallback={<FileLoading />}>
               <EmbeddedFileLink file={child} />
             </Suspense>
@@ -115,7 +120,7 @@ function ReportFileCard({
               href={`${origin}/files/${child.id}`}
               className="underline underline-offset-2 hover:text-primary"
             >
-              {child.name}
+              Open in portal
             </a>
           </li>
         ))}
@@ -268,14 +273,6 @@ function RunReportDocument({
       label: file.name.toLocaleUpperCase(),
       content: (
         <div className="report-block flex flex-col gap-2">
-          <div className="flex justify-end">
-            <a
-              href={`${origin}/files/${file.id}`}
-              className="underline underline-offset-2 hover:text-primary"
-            >
-              Open in portal
-            </a>
-          </div>
           <Suspense fallback={<PreviewLoading />}>
             <InteractivePreview file={file}>
               <FileRenderer
