@@ -20,7 +20,7 @@ from taskiq import TaskiqDepends
 from app import databases as data_module
 from app import sandbox
 from app.api.deps import get_db
-from app.conda import CondaEnvManger, CondaEnvMangerError
+from app.conda import CondaEnvManger, CondaEnvMangerError, environment_policy_problems
 from app.core.app_settings import get_or_create_app_settings
 from app.core.config import settings
 from app.core.db import engine
@@ -682,6 +682,18 @@ async def install_tool(
         print(
             f"Tool(id={tool_id}) install task skipped because status is {tool.status}"
         )
+        return False
+    problems = environment_policy_problems(
+        tool.conda_env,
+        allowed_channels=settings.CONDA_ALLOWED_CHANNELS,
+        allowed_git_sources=settings.PIP_ALLOWED_GIT_SOURCES,
+    )
+    if problems:
+        # Saved before the policy existed, or the policy has tightened since.
+        tool.status = ToolStatus.failed
+        tool.installation_log = "Install refused: " + "; ".join(problems)
+        session.add(tool)
+        session.commit()
         return False
     tool.status = ToolStatus.installing
     session.add(tool)

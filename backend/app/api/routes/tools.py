@@ -21,10 +21,11 @@ from app.api.routes.databases import (
     version_public,
 )
 from app.api.routes.runner import PLATFORM_IMAGE_ARCH
-from app.conda import CondaEnvManger
+from app.conda import CondaEnvManger, environment_policy_problems
 from app.core.config import settings
 from app.core.urls import public_base_url
 from app.models import (
+    CondaEnv,
     Database,
     DatabaseCreate,
     DatabaseVersion,
@@ -905,6 +906,24 @@ def unfavourite_tool(
     return Message(message="Tool removed from favourites successfully")
 
 
+def conda_env_problems(conda_env: CondaEnv | dict | None) -> list[str]:
+    """What in a tool's conda environment the install policy refuses."""
+    if conda_env is None:
+        return []
+    if isinstance(conda_env, CondaEnv):
+        conda_env = conda_env.model_dump()
+    return environment_policy_problems(
+        conda_env,
+        allowed_channels=settings.CONDA_ALLOWED_CHANNELS,
+        allowed_git_sources=settings.PIP_ALLOWED_GIT_SOURCES,
+    )
+
+
+def _validate_conda_env(conda_env: CondaEnv | dict | None) -> None:
+    if problems := conda_env_problems(conda_env):
+        raise HTTPException(status_code=422, detail="; ".join(problems))
+
+
 def _validate_cpus(
     min_cpus: int, max_cpus: int | None, default_cpus: int | None
 ) -> None:
@@ -1034,6 +1053,7 @@ def create_tool(
     """
     _validate_cpus(tool_in.min_cpus, tool_in.max_cpus, tool_in.default_cpus)
     _validate_param_names(tool_in.params)
+    _validate_conda_env(tool_in.conda_env)
     if _tool_name_taken(session, tool_in.name, tool_in.version or ""):
         raise HTTPException(
             status_code=400,
@@ -1337,6 +1357,8 @@ def update_tool(
     )
     if "params" in tool_data:
         _validate_param_names(tool_data["params"])
+    if "conda_env" in tool_data:
+        _validate_conda_env(tool_data["conda_env"])
     new_name = tool_data.get("name", tool.name)
     new_version = tool_data.get("version") or ""
     if _tool_name_taken(session, new_name, new_version, exclude_id=tool.id):

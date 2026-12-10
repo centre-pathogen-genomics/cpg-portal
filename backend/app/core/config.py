@@ -44,6 +44,18 @@ class Settings(BaseSettings):
 
     STORAGE_PATH: str = "/storage"
     CONDA_PATH: str = "/conda"
+    # What a tool's conda environment may install from. Creating the
+    # environment runs package install scripts and pip source builds as root on
+    # the worker, so only these channels are accepted, PyPI packages must come
+    # as wheels, and a `git+` pip requirement must start with one of these
+    # sources (built from source, so only repositories trusted like the tool's
+    # own code belong here).
+    CONDA_ALLOWED_CHANNELS: list[str] = ["conda-forge", "bioconda", "defaults"]
+    PIP_ALLOWED_GIT_SOURCES: list[str] = [
+        "https://github.com/MDU-PHL/",
+        "https://github.com/bloodhound-devs/",
+        "https://github.com/jodyphelan/",
+    ]
     # Immutable reference-data artifacts, installed once per recipe and shared
     # by every tool that references them.
     DATA_ARTIFACTS_PATH: str = "/data-artifacts"

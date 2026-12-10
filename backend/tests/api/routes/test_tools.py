@@ -562,3 +562,32 @@ def test_install_tool_databases_skips_installed_databases(db: Session) -> None:
     )
 
     assert message.message == "No databases to install"
+
+
+def test_tool_environment_from_a_disallowed_channel_cannot_be_saved(
+    db: Session,
+) -> None:
+    env = {"channels": ["attacker"], "dependencies": ["python=3.11"]}
+    with pytest.raises(HTTPException) as exc_info:
+        tools_routes.create_tool(
+            session=db,
+            tool_in=ToolCreate(
+                name=f"tool-{random_lower_string()}", command="true", conda_env=env
+            ),
+        )
+    assert exc_info.value.status_code == 422
+    assert "attacker" in exc_info.value.detail
+
+    tool = tools_routes.create_tool(
+        session=db,
+        tool_in=ToolCreate(name=f"tool-{random_lower_string()}", command="true"),
+    )
+    try:
+        with pytest.raises(HTTPException) as exc_info:
+            tools_routes.update_tool(
+                session=db, tool_id=tool.id, tool_in=ToolUpdate(conda_env=env)
+            )
+        assert exc_info.value.status_code == 422
+    finally:
+        db.delete(db.get(Tool, tool.id))
+        db.commit()

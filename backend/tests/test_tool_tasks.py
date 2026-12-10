@@ -5,7 +5,7 @@ from sqlmodel import Session
 from app.conda import CondaEnvManger
 from app.core.config import settings
 from app.models import Run, RunStatus, Tool, ToolStatus
-from app.tasks import run_tool, update_tool
+from app.tasks import install_tool, run_tool, update_tool
 from tests.utils.user import create_random_user
 from tests.utils.utils import random_lower_string
 
@@ -185,3 +185,24 @@ def test_run_tool_follows_undecodable_and_overlong_output(
     assert lines[0] == "bad \ufffd byte"
     assert "".join(lines[1:-1]) == "x" * 200000
     assert lines[-1] == "done"
+
+
+def test_install_tool_refuses_an_environment_breaking_the_policy(
+    db: Session, monkeypatch
+) -> None:
+    """A tool saved before the channel rules existed is not installed."""
+    tool = _create_tool(db, ToolStatus.install_queued)
+    tool.conda_env = {"channels": ["attacker"], "dependencies": ["python=3.11"]}
+    db.add(tool)
+    db.commit()
+
+    async def must_not_create(self) -> str:  # noqa: ARG001
+        raise AssertionError("the environment must not be created")
+
+    monkeypatch.setattr(CondaEnvManger, "create", must_not_create)
+
+    assert asyncio.run(install_tool(tool.id, session=db)) is False
+    db.refresh(tool)
+    assert tool.status == ToolStatus.failed
+    assert "Install refused" in (tool.installation_log or "")
+    assert "attacker" in (tool.installation_log or "")

@@ -1,10 +1,77 @@
 import asyncio
+import os
 import shutil
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import Any
 
 import yaml
+
+_CONDA_CHANNEL_URL = "https://conda.anaconda.org/"
+
+
+def _channel_name(channel: str) -> str:
+    channel = channel.strip().rstrip("/")
+    if channel.startswith(_CONDA_CHANNEL_URL):
+        return channel[len(_CONDA_CHANNEL_URL) :]
+    return channel
+
+
+def environment_policy_problems(
+    env_dict: Mapping[str, Any],
+    *,
+    allowed_channels: Collection[str],
+    allowed_git_sources: Collection[str],
+) -> list[str]:
+    """Why ``env_dict`` may not be installed, or an empty list if it may.
+
+    Creating an environment runs conda install scripts and pip source builds
+    on the worker, so a channel (in ``channels`` or a ``channel::package``
+    dependency) must be one of ``allowed_channels``, a pip requirement must
+    name a PyPI package (pip is limited to wheels when it installs, see
+    `CondaEnvManger.create`), and a ``git+`` requirement must start with one of
+    ``allowed_git_sources``.
+    """
+    allowed = set(allowed_channels) | {"nodefaults"}
+    git_sources = [source.rstrip("/").lower() + "/" for source in allowed_git_sources]
+    problems = []
+
+    def check_channel(channel: str) -> None:
+        if _channel_name(channel) not in allowed:
+            problems.append(
+                f"Channel `{channel}` is not allowed; use one of "
+                f"{', '.join(sorted(allowed_channels))}"
+            )
+
+    for channel in env_dict.get("channels") or []:
+        check_channel(str(channel))
+    for dependency in env_dict.get("dependencies") or []:
+        if isinstance(dependency, str):
+            if "::" in dependency:
+                check_channel(dependency.split("::", 1)[0])
+            continue
+        pip = dependency.get("pip") if isinstance(dependency, Mapping) else None
+        if pip is None or len(dependency) != 1:
+            problems.append(f"Dependency `{dependency}` is not supported")
+            continue
+        for requirement in pip:
+            requirement = str(requirement).strip()
+            if requirement.startswith("git+"):
+                url = requirement[len("git+") :].lower()
+                if not any(url.startswith(source) for source in git_sources):
+                    problems.append(
+                        f"pip requirement `{requirement}` is not from an allowed "
+                        "git source"
+                    )
+            elif requirement.startswith("-") or any(
+                char in requirement for char in ("/", "\\", "@")
+            ):
+                problems.append(
+                    f"pip requirement `{requirement}` must name a PyPI package; "
+                    "URLs, paths and pip options are not allowed"
+                )
+    return problems
 
 
 class CondaEnvMangerError(Exception):
@@ -59,10 +126,11 @@ class CondaEnvManger:
             "{{ version }}", self.version
         )
 
-    async def _run_command(self, cmd, cwd=None):
+    async def _run_command(self, cmd, cwd=None, env=None):
         proc = await asyncio.create_subprocess_shell(
             cmd,
             cwd=cwd,
+            env=env,
             shell=True,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
@@ -90,7 +158,12 @@ class CondaEnvManger:
             print(f"Environment file path: {tmp.name}")
             print(f"Environment file content:\n{self.env_yaml_str}")
             command = f"mamba env create --yes --quiet -f {tmp.name} -p {self.path}"
-            returncode, stdout = await self._run_command(command)
+            # PyPI packages only as wheels: building an sdist runs its code as
+            # root here. Direct `git+` requirements are still built; which of
+            # them are allowed is checked before (`environment_policy_problems`).
+            returncode, stdout = await self._run_command(
+                command, env={**os.environ, "PIP_ONLY_BINARY": ":all:"}
+            )
             if returncode != 0:
                 raise CondaEnvMangerInstallError(stdout)
             if self.post_install_command:

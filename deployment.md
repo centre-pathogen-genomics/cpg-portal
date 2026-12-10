@@ -291,8 +291,18 @@ before it runs, the files the environment shares with conda's package cache
 are replaced by copies of their own, so an environment with a post-install
 command takes its full size on disk. A database's install command sees only
 its staging and config directories, and gets its install variables but none of
-the worker's environment. Creating a conda environment itself (`mamba env
-create`) still runs on the worker.
+the worker's environment.
+
+Creating a conda environment itself (`mamba env create`) still runs on the
+worker, as root, so whoever may create or edit tools can run code there through
+package install scripts and pip source builds: keep `tools:create` and
+`tools:update` for administrators. To narrow what an environment can pull in,
+a tool's environment may only use the channels in `CONDA_ALLOWED_CHANNELS`
+(default `conda-forge`, `bioconda`, `defaults`), pip installs PyPI packages
+only as wheels, and a `git+` pip requirement must start with one of
+`PIP_ALLOWED_GIT_SOURCES` (JSON lists in `.env`). A tool that breaks these
+rules cannot be saved, and an existing one is refused when it is installed
+again; tools already installed keep running.
 
 A tool can override the portal's mode with its own "Network access" setting
 (Admin tab of the tool config): *Portal default* follows `SANDBOX_NETWORK`,
