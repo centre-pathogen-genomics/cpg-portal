@@ -326,9 +326,10 @@ def activate_account(token: str, session: SessionDep) -> AccountActivation:
 
     The token is random, single-use and stored server-side (hashed), so it
     cannot be forged and a replay (or a token from the password-reset flow)
-    is rejected. Addresses on the signup allowlist are activated at once; the
-    rest stay inactive until an admin approves them, and the addresses in
-    SIGNUP_APPROVAL_NOTIFY_EMAILS are told.
+    is rejected. Addresses on the signup allowlist are activated at once, even
+    when the blocklist also matches. Every other address activates on
+    confirmation too, unless the blocklist holds it for admin approval; the
+    addresses in SIGNUP_APPROVAL_NOTIFY_EMAILS are told about those.
     """
     user = crud.consume_auth_token(
         session=session, token=token, purpose=AuthTokenPurpose.ACTIVATE
@@ -337,8 +338,9 @@ def activate_account(token: str, session: SessionDep) -> AccountActivation:
         raise HTTPException(status_code=400, detail="Invalid or expired token")
 
     user.email_verified = True
-    if not user.is_active and crud.is_signup_allowlisted(
-        session=session, email=user.email
+    if not user.is_active and (
+        crud.is_signup_allowlisted(session=session, email=user.email)
+        or not crud.is_signup_blocklisted(session=session, email=user.email)
     ):
         user.is_active = True
     session.add(user)

@@ -19,6 +19,7 @@ from app.models import (
     FileType,
     Role,
     SignupAllowlistEntry,
+    SignupBlocklistEntry,
     User,
     UserCreate,
     UserRole,
@@ -160,6 +161,11 @@ def get_user_by_mailbox(*, session: Session, email: str) -> User | None:
 
 def is_signup_allowlisted(*, session: Session, email: str) -> bool:
     patterns = session.exec(select(SignupAllowlistEntry.pattern)).all()
+    return is_allowlisted(email, list(patterns))
+
+
+def is_signup_blocklisted(*, session: Session, email: str) -> bool:
+    patterns = session.exec(select(SignupBlocklistEntry.pattern)).all()
     return is_allowlisted(email, list(patterns))
 
 

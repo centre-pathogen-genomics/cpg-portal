@@ -252,6 +252,44 @@ class SignupAllowlistEntriesPublic(SQLModel):
     count: int
 
 
+class SignupBlocklistEntryBase(SQLModel):
+    # Same pattern syntax as the allowlist; see app/core/email_policy.py.
+    pattern: str = Field(min_length=2, max_length=255)
+    note: str | None = Field(default=None, max_length=255)
+
+
+class SignupBlocklistEntryCreate(SignupBlocklistEntryBase):
+    pass
+
+
+class SignupBlocklistEntry(SignupBlocklistEntryBase, table=True):
+    """Addresses whose self-signups wait for admin approval.
+
+    A blocklist match holds a signup inactive after email confirmation, unless
+    an allowlist entry also matches; the allowlist wins.
+    """
+
+    __tablename__ = "signup_blocklist_entry"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    pattern: str = Field(unique=True, index=True, max_length=255)
+    created_at: datetime = Field(default_factory=_utcnow_naive, nullable=False)
+    created_by_id: uuid.UUID | None = Field(
+        default=None, foreign_key="user.id", ondelete="SET NULL"
+    )
+
+
+class SignupBlocklistEntryPublic(SignupBlocklistEntryBase):
+    id: uuid.UUID
+    created_at: datetime
+    created_by_id: uuid.UUID | None
+
+
+class SignupBlocklistEntriesPublic(SQLModel):
+    data: list[SignupBlocklistEntryPublic]
+    count: int
+
+
 class AuthTokenPurpose(StrEnum):
     ACTIVATE = "activate"
     RESET = "reset"

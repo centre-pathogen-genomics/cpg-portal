@@ -19,15 +19,28 @@ router = PermissionAPIRouter(resource="signup_allowlist")
 
 
 @router.get("/", response_model=SignupAllowlistEntriesPublic)
-def read_signup_allowlist(session: SessionDep) -> SignupAllowlistEntriesPublic:
+def read_signup_allowlist(
+    session: SessionDep,
+    skip: int = 0,
+    limit: int = 100,
+    q: str | None = None,
+) -> SignupAllowlistEntriesPublic:
     """
     List the signup allowlist: addresses and domains whose self-signups
-    activate without admin approval.
+    activate without admin approval. `q` filters on the pattern.
     """
+    statement = select(SignupAllowlistEntry)
+    count_statement = select(func.count()).select_from(SignupAllowlistEntry)
+    if q:
+        pattern = f"%{q.lower()}%"
+        statement = statement.where(col(SignupAllowlistEntry.pattern).ilike(pattern))
+        count_statement = count_statement.where(
+            col(SignupAllowlistEntry.pattern).ilike(pattern)
+        )
     entries = session.exec(
-        select(SignupAllowlistEntry).order_by(col(SignupAllowlistEntry.pattern))
+        statement.order_by(col(SignupAllowlistEntry.pattern)).offset(skip).limit(limit)
     ).all()
-    count = session.exec(select(func.count()).select_from(SignupAllowlistEntry)).one()
+    count = session.exec(count_statement).one()
     return SignupAllowlistEntriesPublic(
         data=[SignupAllowlistEntryPublic.model_validate(e) for e in entries],
         count=count,

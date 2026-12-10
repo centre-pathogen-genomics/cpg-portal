@@ -11,6 +11,7 @@ from app.api.routes import (
     runs,
     settings,
     signup_allowlist,
+    signup_blocklist,
     stats,
     tools,
     users,
@@ -35,4 +36,7 @@ api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
 api_router.include_router(rbac.router, prefix="/rbac", tags=["rbac"])
 api_router.include_router(
     signup_allowlist.router, prefix="/signup-allowlist", tags=["allowlist"]
+)
+api_router.include_router(
+    signup_blocklist.router, prefix="/signup-blocklist", tags=["blocklist"]
 )

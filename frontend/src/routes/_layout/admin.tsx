@@ -36,11 +36,11 @@ function AdminLayout() {
           Users
         </Link>
         <Link
-          to="/admin/allowlist"
+          to="/admin/signup"
           className="border-b-2 border-transparent px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground"
           activeProps={{ className: "border-primary text-foreground" }}
         >
-          Signup Allowlist
+          Signup
         </Link>
         <Link
           to="/admin/operations"

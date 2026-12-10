@@ -301,3 +301,17 @@ test.describe("Admin page access control", () => {
     await expect(page.getByRole("heading", { name: "Users" })).toBeVisible()
   })
 })
+
+test("Signup admin tab groups allowlist and blocklist", async ({ page }) => {
+  await page.goto("/admin/signup")
+  await expect(page).toHaveURL(/\/admin\/signup\/allowlist$/)
+  await expect(
+    page.getByRole("heading", { name: "Signup allowlist" }),
+  ).toBeVisible()
+
+  await page.getByRole("link", { name: "Blocklist" }).click()
+  await expect(page).toHaveURL(/\/admin\/signup\/blocklist$/)
+  await expect(
+    page.getByRole("heading", { name: "Signup blocklist" }),
+  ).toBeVisible()
+})

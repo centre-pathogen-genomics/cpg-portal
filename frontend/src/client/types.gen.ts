@@ -1345,6 +1345,60 @@ export type SignupAllowlistEntryPublic = {
 };
 
 /**
+ * SignupBlocklistEntriesPublic
+ */
+export type SignupBlocklistEntriesPublic = {
+    /**
+     * Data
+     */
+    data: Array<SignupBlocklistEntryPublic>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * SignupBlocklistEntryCreate
+ */
+export type SignupBlocklistEntryCreate = {
+    /**
+     * Pattern
+     */
+    pattern: string;
+    /**
+     * Note
+     */
+    note?: string | null;
+};
+
+/**
+ * SignupBlocklistEntryPublic
+ */
+export type SignupBlocklistEntryPublic = {
+    /**
+     * Pattern
+     */
+    pattern: string;
+    /**
+     * Note
+     */
+    note?: string | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Created By Id
+     */
+    created_by_id: string | null;
+};
+
+/**
  * StatsResponse
  */
 export type StatsResponse = {
@@ -5529,9 +5583,31 @@ export type RbacUpdateUserAccessResponse = RbacUpdateUserAccessResponses[keyof R
 export type AllowlistReadSignupAllowlistData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Q
+         */
+        q?: string | null;
+    };
     url: '/api/v1/signup-allowlist/';
 };
+
+export type AllowlistReadSignupAllowlistErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AllowlistReadSignupAllowlistError = AllowlistReadSignupAllowlistErrors[keyof AllowlistReadSignupAllowlistErrors];
 
 export type AllowlistReadSignupAllowlistResponses = {
     /**
@@ -5596,6 +5672,99 @@ export type AllowlistDeleteSignupAllowlistEntryResponses = {
 };
 
 export type AllowlistDeleteSignupAllowlistEntryResponse = AllowlistDeleteSignupAllowlistEntryResponses[keyof AllowlistDeleteSignupAllowlistEntryResponses];
+
+export type BlocklistReadSignupBlocklistData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Q
+         */
+        q?: string | null;
+    };
+    url: '/api/v1/signup-blocklist/';
+};
+
+export type BlocklistReadSignupBlocklistErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BlocklistReadSignupBlocklistError = BlocklistReadSignupBlocklistErrors[keyof BlocklistReadSignupBlocklistErrors];
+
+export type BlocklistReadSignupBlocklistResponses = {
+    /**
+     * Successful Response
+     */
+    200: SignupBlocklistEntriesPublic;
+};
+
+export type BlocklistReadSignupBlocklistResponse = BlocklistReadSignupBlocklistResponses[keyof BlocklistReadSignupBlocklistResponses];
+
+export type BlocklistCreateSignupBlocklistEntryData = {
+    body: SignupBlocklistEntryCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/signup-blocklist/';
+};
+
+export type BlocklistCreateSignupBlocklistEntryErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BlocklistCreateSignupBlocklistEntryError = BlocklistCreateSignupBlocklistEntryErrors[keyof BlocklistCreateSignupBlocklistEntryErrors];
+
+export type BlocklistCreateSignupBlocklistEntryResponses = {
+    /**
+     * Successful Response
+     */
+    200: SignupBlocklistEntryPublic;
+};
+
+export type BlocklistCreateSignupBlocklistEntryResponse = BlocklistCreateSignupBlocklistEntryResponses[keyof BlocklistCreateSignupBlocklistEntryResponses];
+
+export type BlocklistDeleteSignupBlocklistEntryData = {
+    body?: never;
+    path: {
+        /**
+         * Entry Id
+         */
+        entry_id: string;
+    };
+    query?: never;
+    url: '/api/v1/signup-blocklist/{entry_id}';
+};
+
+export type BlocklistDeleteSignupBlocklistEntryErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BlocklistDeleteSignupBlocklistEntryError = BlocklistDeleteSignupBlocklistEntryErrors[keyof BlocklistDeleteSignupBlocklistEntryErrors];
+
+export type BlocklistDeleteSignupBlocklistEntryResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type BlocklistDeleteSignupBlocklistEntryResponse = BlocklistDeleteSignupBlocklistEntryResponses[keyof BlocklistDeleteSignupBlocklistEntryResponses];
 
 export type ClientOptions = {
     baseURL: `${string}://${string}` | (string & {});

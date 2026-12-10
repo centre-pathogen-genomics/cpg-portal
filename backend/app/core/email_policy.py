@@ -91,10 +91,7 @@ def _domain_pattern_matches(pattern: str, domain: str) -> bool:
     return re.search(prefix + body + optional_suffix + r"$", domain) is not None
 
 
-def pattern_matches(pattern: str, email: str) -> bool:
-    """Whether a normalised pattern admits the address."""
-    canonical = canonicalize_email(email)
-    domain = canonical.rpartition("@")[2]
+def _pattern_matches(pattern: str, canonical: str, domain: str) -> bool:
     if pattern.startswith("@"):
         target = pattern[1:]
         if "*" in target:
@@ -107,5 +104,14 @@ def pattern_matches(pattern: str, email: str) -> bool:
     return canonical == pattern
 
 
+def pattern_matches(pattern: str, email: str) -> bool:
+    """Whether a normalised pattern admits the address."""
+    canonical = canonicalize_email(email)
+    return _pattern_matches(pattern, canonical, canonical.rpartition("@")[2])
+
+
 def is_allowlisted(email: str, patterns: list[str]) -> bool:
-    return any(pattern_matches(p, email) for p in patterns)
+    """Canonicalise once, then test every pattern (blocklists are large)."""
+    canonical = canonicalize_email(email)
+    domain = canonical.rpartition("@")[2]
+    return any(_pattern_matches(p, canonical, domain) for p in patterns)

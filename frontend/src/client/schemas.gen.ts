@@ -2333,6 +2333,99 @@ export const SignupAllowlistEntryPublicSchema = {
     title: 'SignupAllowlistEntryPublic'
 } as const;
 
+export const SignupBlocklistEntriesPublicSchema = {
+    properties: {
+        data: {
+            items: {
+                '$ref': '#/components/schemas/SignupBlocklistEntryPublic'
+            },
+            type: 'array',
+            title: 'Data'
+        },
+        count: {
+            type: 'integer',
+            title: 'Count'
+        }
+    },
+    type: 'object',
+    required: ['data', 'count'],
+    title: 'SignupBlocklistEntriesPublic'
+} as const;
+
+export const SignupBlocklistEntryCreateSchema = {
+    properties: {
+        pattern: {
+            type: 'string',
+            maxLength: 255,
+            minLength: 2,
+            title: 'Pattern'
+        },
+        note: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 255
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Note'
+        }
+    },
+    type: 'object',
+    required: ['pattern'],
+    title: 'SignupBlocklistEntryCreate'
+} as const;
+
+export const SignupBlocklistEntryPublicSchema = {
+    properties: {
+        pattern: {
+            type: 'string',
+            maxLength: 255,
+            minLength: 2,
+            title: 'Pattern'
+        },
+        note: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 255
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Note'
+        },
+        id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Id'
+        },
+        created_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Created At'
+        },
+        created_by_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Created By Id'
+        }
+    },
+    type: 'object',
+    required: ['pattern', 'id', 'created_at', 'created_by_id'],
+    title: 'SignupBlocklistEntryPublic'
+} as const;
+
 export const StatsResponseSchema = {
     properties: {
         users: {
