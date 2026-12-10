@@ -453,6 +453,10 @@ export type FileDetailPublic = {
      */
     id: string;
     /**
+     * Owner Id
+     */
+    owner_id: string;
+    /**
      * Children
      */
     children?: Array<FilePublicChild> | null;
@@ -503,6 +507,10 @@ export type FilePublic = {
      * Id
      */
     id: string;
+    /**
+     * Owner Id
+     */
+    owner_id: string;
     /**
      * Children
      */

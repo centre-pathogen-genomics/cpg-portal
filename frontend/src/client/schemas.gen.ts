@@ -800,6 +800,11 @@ export const FileDetailPublicSchema = {
             format: 'uuid',
             title: 'Id'
         },
+        owner_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Owner Id'
+        },
         children: {
             anyOf: [
                 {
@@ -848,7 +853,7 @@ export const FileDetailPublicSchema = {
         }
     },
     type: 'object',
-    required: ['name', 'id', 'updated_at', 'created_at'],
+    required: ['name', 'id', 'owner_id', 'updated_at', 'created_at'],
     title: 'FileDetailPublic'
 } as const;
 
@@ -909,6 +914,11 @@ export const FilePublicSchema = {
             format: 'uuid',
             title: 'Id'
         },
+        owner_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Owner Id'
+        },
         children: {
             anyOf: [
                 {
@@ -947,7 +957,7 @@ export const FilePublicSchema = {
         }
     },
     type: 'object',
-    required: ['name', 'id', 'updated_at', 'created_at'],
+    required: ['name', 'id', 'owner_id', 'updated_at', 'created_at'],
     title: 'FilePublic'
 } as const;
 

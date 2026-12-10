@@ -20,6 +20,7 @@ import FileRenderer, {
 } from "../../../components/Render/FileRenderer"
 import { portalRenderable } from "../../../components/Render/portalFileLoader"
 import SendNewickToTrakkaButton from "../../../components/Render/SendNewickToTrakkaButton"
+import useAuth from "../../../hooks/useAuth"
 import { humanReadableDate } from "../../../utils"
 
 export const Route = createFileRoute("/_layout/files/$fileId")({
@@ -153,6 +154,7 @@ function FileDetailSkeleton() {
 function FileDetailContent() {
   const { fileId } = Route.useParams()
   const { groupId } = Route.useSearch()
+  const { user } = useAuth()
   const { data: file, isPending } = useQuery({
     ...readFileOptions({ path: { id: fileId } }),
     throwOnError: true,
@@ -161,6 +163,10 @@ function FileDetailContent() {
   if (isPending || !file) {
     return <FileDetailSkeleton />
   }
+
+  // A file reached through a shared run is readable, not the reader's to
+  // change, so offering rename/delete there would only fail.
+  const isOwner = file.owner_id === user?.id
 
   return (
     <div className="w-full max-w-5xl justify-self-center overflow-x-hidden px-2">
@@ -185,11 +191,11 @@ function FileDetailContent() {
           ) : (
             <DownloadFileButton file={file} size="sm" />
           )}
-          <DeleteFileButton file={file} />
+          {isOwner && <DeleteFileButton file={file} />}
         </div>
       </div>
       <div className="mt-1 mb-2 flex items-start border-b">
-        <EditableFileName key={file.name} file={file} />
+        <EditableFileName key={file.name} file={file} editable={isOwner} />
       </div>
       <div className="mt-4 mb-2">
         <FileMetadata file={file} groupId={groupId} />

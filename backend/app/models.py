@@ -1223,6 +1223,9 @@ class FilePublicChild(FileBase):
 
 class FilePublic(FileBase):
     id: uuid.UUID
+    # Whether the reader owns the file decides which actions are offered: a
+    # file reached through a shared run is readable but not theirs to change.
+    owner_id: uuid.UUID
     children: list[FilePublicChild] | None = None
     updated_at: datetime
     parent_id: uuid.UUID | None = None

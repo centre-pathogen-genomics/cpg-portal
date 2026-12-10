@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
+import type { FilePublic } from "../../client"
 import { renameFileMutation } from "../../client/@tanstack/react-query.gen"
 import useCustomToast from "../../hooks/useCustomToast"
+import { handleError } from "../../utils"
 
 interface EditableFileNameProps {
-  file: any
+  file: FilePublic
   editable?: boolean
 }
 
@@ -24,13 +26,8 @@ const EditableFileName = ({ file, editable = true }: EditableFileNameProps) => {
       queryClient.invalidateQueries({ queryKey: ["files"] })
       queryClient.invalidateQueries({ queryKey: [{ _id: "filesReadFile" }] })
     },
-    onError: (error: any) => {
-      showToast(
-        "Error",
-        error?.response?.data?.detail ||
-          "An error occurred while renaming the file.",
-        "error",
-      )
+    onError: (error) => {
+      handleError(error, showToast)
       setDisplayName(file.name)
     },
   })
@@ -43,24 +40,29 @@ const EditableFileName = ({ file, editable = true }: EditableFileNameProps) => {
     } else setDisplayName(file.name)
   }
 
-  return editing ? (
-    <input
-      value={displayName}
-      onChange={(event) => setDisplayName(event.target.value)}
-      onBlur={submit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") submit()
-        if (event.key === "Escape") {
-          setDisplayName(file.name)
-          setEditing(false)
-        }
-      }}
-      className="w-full bg-transparent text-2xl outline-none md:text-3xl lg:text-4xl"
-    />
-  ) : (
+  if (editing && editable) {
+    return (
+      <input
+        value={displayName}
+        onChange={(event) => setDisplayName(event.target.value)}
+        onBlur={submit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") submit()
+          if (event.key === "Escape") {
+            setDisplayName(file.name)
+            setEditing(false)
+          }
+        }}
+        className="w-full bg-transparent text-2xl outline-none md:text-3xl lg:text-4xl"
+      />
+    )
+  }
+
+  return (
     <button
       type="button"
-      className="w-auto text-left text-2xl md:text-3xl lg:text-4xl"
+      disabled={!editable}
+      className="w-auto text-left text-2xl disabled:cursor-default md:text-3xl lg:text-4xl"
       onClick={() => setEditing(true)}
     >
       {displayName}
