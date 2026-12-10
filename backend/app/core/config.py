@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     DATA_ARTIFACTS_PATH: str = "/data-artifacts"
     TMP_PATH: str = "/tmp/cpg-portal"
     MAX_FILE_UPLOAD_SIZE: int = 1024 * 1024 * 1024  # 1 GB
+    # One "download all" ZIP may hold at most this many files and bytes
+    # (counted before compression); the archive is streamed, not buffered.
+    BULK_DOWNLOAD_MAX_FILES: int = 1000
+    BULK_DOWNLOAD_MAX_BYTES: int = 20 * 1024 * 1024 * 1024  # 20 GB
 
     # Tool runs are executed inside an Apptainer container, see app/sandbox.py.
     # SANDBOX_NETWORK is one of "none" (own namespace, loopback only),

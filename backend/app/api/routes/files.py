@@ -1,19 +1,18 @@
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from datetime import timedelta
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any
-from zipfile import ZIP_DEFLATED, ZipFile
+from urllib.parse import quote
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import jwt
 from fastapi import HTTPException, Query, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from jwt.exceptions import InvalidTokenError
 from sqlalchemy import and_, desc, or_
 from sqlalchemy.orm import selectinload
 from sqlmodel import col, func, select
-from starlette.background import BackgroundTask
 
 from app.api.deps import CurrentUser, FileDep, SessionDep
 from app.api.permission_router import PermissionAPIRouter
@@ -48,6 +47,9 @@ router = PermissionAPIRouter(resource="files")
 
 BULK_DOWNLOAD_TOKEN_PREFIX = "files-download-all:"
 BULK_DOWNLOAD_NAME_PREFIX = "|name:"
+# Bytes read from a source file per archive write; also bounds how much
+# compressed data is held before it is sent.
+BULK_DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 
 FILE_SORT_COLUMNS = {
     "created_at": File.created_at,
@@ -698,6 +700,24 @@ def get_download_token(
     )
 
 
+def _check_bulk_download_count(ids: list[uuid.UUID]) -> None:
+    if len(ids) > settings.BULK_DOWNLOAD_MAX_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many files: at most {settings.BULK_DOWNLOAD_MAX_FILES} "
+            "files can be downloaded at once",
+        )
+
+
+def _check_bulk_download_size(total_size: int) -> None:
+    if total_size > settings.BULK_DOWNLOAD_MAX_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"The selected files total {total_size} bytes; at most "
+            f"{settings.BULK_DOWNLOAD_MAX_BYTES} bytes can be downloaded at once",
+        )
+
+
 @router.get("/downloads/all/token", response_model=str)
 def get_bulk_download_token(
     session: SessionDep,
@@ -709,6 +729,9 @@ def get_bulk_download_token(
     """
     Get signed bulk-download token for multiple files.
     """
+    ids = list(dict.fromkeys(ids))
+    _check_bulk_download_count(ids)
+    total_size = 0
     for file_id in ids:
         file_metadata = session.get(File, file_id)
         if not file_metadata:
@@ -725,6 +748,8 @@ def get_bulk_download_token(
         file_path = Path(file_metadata.location)
         if not file_path.exists():
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
+        total_size += file_path.stat().st_size
+    _check_bulk_download_size(total_size)
 
     ids_csv = ",".join(str(file_id) for file_id in ids)
     safe_filename = _sanitize_bulk_zip_filename(filename)
@@ -790,11 +815,57 @@ def _decode_bulk_download_token(token: str) -> tuple[list[uuid.UUID], str | None
         raise HTTPException(status_code=403, detail="Could not validate credentials")
 
     try:
-        return [uuid.UUID(value) for value in raw_ids], filename
+        ids = list(dict.fromkeys(uuid.UUID(value) for value in raw_ids))
     except ValueError as exc:
         raise HTTPException(
             status_code=403, detail="Could not validate credentials"
         ) from exc
+    return ids, filename
+
+
+class _ZipChunks:
+    """Write-only sink for ZipFile that hands the written bytes back in pieces.
+
+    Without tell()/seek() ZipFile writes a streamable archive (data
+    descriptors after each member), so nothing has to be buffered whole.
+    """
+
+    def __init__(self) -> None:
+        self._chunks: list[bytes] = []
+
+    def write(self, data: bytes) -> int:
+        self._chunks.append(bytes(data))
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+    def drain(self) -> bytes:
+        data = b"".join(self._chunks)
+        self._chunks.clear()
+        return data
+
+
+def _stream_zip(members: list[tuple[Path, str]]) -> Iterator[bytes]:
+    sink = _ZipChunks()
+    with ZipFile(sink, "w", compression=ZIP_DEFLATED) as zip_file:
+        for source_path, archive_name in members:
+            # from_file records the size, so members over 2 GiB get ZIP64
+            # headers up front.
+            info = ZipInfo.from_file(source_path, arcname=archive_name)
+            info.compress_type = ZIP_DEFLATED
+            with source_path.open("rb") as source, zip_file.open(info, "w") as dest:
+                while chunk := source.read(BULK_DOWNLOAD_CHUNK_SIZE):
+                    dest.write(chunk)
+                    if data := sink.drain():
+                        yield data
+            if data := sink.drain():
+                yield data
+    if data := sink.drain():
+        yield data
 
 
 @router.get("/downloads/all/{token}", public=True)
@@ -803,7 +874,10 @@ def download_all_files_with_token(session: SessionDep, token: str) -> Any:
     Download multiple files as a single ZIP archive by token.
     """
     ids, filename_from_token = _decode_bulk_download_token(token)
-    files_to_zip: list[File] = []
+    _check_bulk_download_count(ids)
+    members: list[tuple[Path, str]] = []
+    used_names: dict[str, int] = {}
+    total_size = 0
     for file_id in ids:
         file_metadata = session.get(File, file_id)
         if not file_metadata:
@@ -818,39 +892,32 @@ def download_all_files_with_token(session: SessionDep, token: str) -> Any:
         file_path = Path(file_metadata.location)
         if not file_path.exists():
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
-        files_to_zip.append(file_metadata)
-
-    temp_file = NamedTemporaryFile(suffix=".zip", delete=False)
-    temp_zip_path = Path(temp_file.name)
-    temp_file.close()
-
-    used_names: dict[str, int] = {}
-    with ZipFile(temp_zip_path, "w", compression=ZIP_DEFLATED) as zip_file:
-        for file_metadata in files_to_zip:
-            location = file_metadata.location
-            if location is None:
-                raise HTTPException(
-                    status_code=404, detail=f"File not found: {file_metadata.id}"
-                )
-            source_path = Path(location)
-            base_name = file_metadata.name
-            duplicate_count = used_names.get(base_name, 0)
-            used_names[base_name] = duplicate_count + 1
-            if duplicate_count:
-                stem = Path(base_name).stem
-                suffix = Path(base_name).suffix
-                archive_name = f"{stem} ({duplicate_count + 1}){suffix}"
-            else:
-                archive_name = base_name
-            zip_file.write(source_path, arcname=archive_name)
+        total_size += file_path.stat().st_size
+        base_name = file_metadata.name
+        duplicate_count = used_names.get(base_name, 0)
+        used_names[base_name] = duplicate_count + 1
+        if duplicate_count:
+            stem = Path(base_name).stem
+            suffix = Path(base_name).suffix
+            archive_name = f"{stem} ({duplicate_count + 1}){suffix}"
+        else:
+            archive_name = base_name
+        members.append((file_path, archive_name))
+    # The files may have grown, or the cap shrunk, since the token was issued.
+    _check_bulk_download_size(total_size)
 
     zip_filename = filename_from_token or "files.zip"
-
-    return FileResponse(
-        temp_zip_path,
-        filename=zip_filename,
+    # Same header FileResponse would build for this name.
+    quoted_filename = quote(zip_filename)
+    content_disposition = (
+        f"attachment; filename*=utf-8''{quoted_filename}"
+        if quoted_filename != zip_filename
+        else f'attachment; filename="{zip_filename}"'
+    )
+    return StreamingResponse(
+        _stream_zip(members),
         media_type="application/zip",
-        background=BackgroundTask(lambda: temp_zip_path.unlink(missing_ok=True)),
+        headers={"Content-Disposition": content_disposition},
     )
 
 
