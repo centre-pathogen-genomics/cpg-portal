@@ -4,6 +4,7 @@ from fastapi.routing import APIRoute
 from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
+from app.core.body_limit import UploadBodyLimitMiddleware, upload_body_limit
 from app.core.config import settings
 from app.lifetime import lifespan
 
@@ -21,6 +22,13 @@ app = FastAPI(
     generate_unique_id_function=custom_generate_unique_id,
     redirect_slashes=False,
     lifespan=lifespan,
+)
+
+# Added before CORS, so CORS wraps it and its 413 carries the CORS headers.
+app.add_middleware(
+    UploadBodyLimitMiddleware,
+    paths=frozenset({f"{settings.API_V1_STR}/files/"}),
+    limit=upload_body_limit,
 )
 
 # Set all CORS enabled origins

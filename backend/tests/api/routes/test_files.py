@@ -21,6 +21,7 @@ from app.api.routes.files import (
     save_file,
 )
 from app.api.routes.runs import read_run
+from app.core.body_limit import MULTIPART_OVERHEAD
 from app.core.config import settings
 from app.crud import rename_file as rename_file_crud
 from app.models import File, Run, RunStatus, Tool, User, UserCreate
@@ -264,9 +265,7 @@ def test_read_files_sorts_by_updated_at(db: Session) -> None:
     db.commit()
 
     # Renaming the older file moves it to the top of the list.
-    rename_file_crud(
-        session=db, file=older, new_name=f"{prefix}-older-renamed.txt"
-    )
+    rename_file_crud(session=db, file=older, new_name=f"{prefix}-older-renamed.txt")
 
     result = read_files(
         session=db,
@@ -596,9 +595,7 @@ def test_get_current_file_types_includes_only_current_saved_top_level_types(
     assert set(current_types) == {"fastq", "text"}
 
 
-def _make_upload_user(
-    client: TestClient, db: Session
-) -> tuple[User, dict[str, str]]:
+def _make_upload_user(client: TestClient, db: Session) -> tuple[User, dict[str, str]]:
     """A fresh user (default role holds files:create) with a bearer token."""
     email = random_email()
     password = random_lower_string()
@@ -763,3 +760,75 @@ def test_upload_small_file_succeeds_and_records_real_size(
     assert row.owner_id == owner.id
     assert row.size == len(payload)
     assert Path(row.location).read_bytes() == payload
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_upload_over_request_cap_is_rejected_before_parsing(
+    client: TestClient,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    chunked: bool,
+) -> None:
+    """A body past the upload cap plus multipart overhead is refused by the
+    body limit itself, whether it declares its length or streams chunked."""
+    monkeypatch.setattr(settings, "STORAGE_PATH", str(tmp_path))
+    monkeypatch.setattr(settings, "MAX_FILE_UPLOAD_SIZE", 1024)
+    owner, headers = _make_upload_user(client, db)
+    boundary = "oversized-request-boundary"
+    body = _file_part(
+        boundary=boundary,
+        filename="payload.bin",
+        data=b"D" * (MULTIPART_OVERHEAD + 4096),
+        content_length=None,
+    )
+    half = len(body) // 2
+
+    response = client.post(
+        f"{settings.API_V1_STR}/files/",
+        content=iter([body[:half], body[half:]]) if chunked else body,
+        headers={
+            **headers,
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+        },
+    )
+
+    assert response.status_code == 413
+    assert "Request body too large" in response.json()["detail"]
+    assert _saved_files_for(db, owner) == []
+    assert _stored_files(tmp_path) == []
+
+
+def test_viewer_of_shared_run_cannot_rename_its_file(
+    client: TestClient, db: Session
+) -> None:
+    owner = create_random_user(db)
+    viewer, viewer_headers = _make_upload_user(client, db)
+    tool = Tool(name=f"tool-{random_lower_string()}", command="true", owner_id=owner.id)
+    run = Run(
+        name="Shared run",
+        tool=tool,
+        owner_id=owner.id,
+        status=RunStatus.completed,
+        shared=True,
+    )
+    output = File(name="output.txt", file_type="text", owner_id=owner.id, run=run)
+    db.add(output)
+    db.commit()
+
+    try:
+        response = client.patch(
+            f"{settings.API_V1_STR}/files/{output.id}/rename",
+            params={"name": "hijacked.txt"},
+            headers=viewer_headers,
+        )
+        assert response.status_code == 400
+        db.refresh(output)
+        assert output.name == "output.txt"
+    finally:
+        db.delete(output)
+        db.delete(run)
+        db.delete(tool)
+        db.delete(viewer)
+        db.delete(owner)
+        db.commit()
