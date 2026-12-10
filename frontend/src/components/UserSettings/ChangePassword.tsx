@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/form"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { PasswordInput } from "@/components/ui/password-input"
+import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
 
@@ -40,6 +41,7 @@ type FormData = z.infer<typeof formSchema>
 
 const ChangePassword = () => {
   const { showSuccessToast, showErrorToast } = useCustomToast()
+  const { logout } = useAuth()
   const form = useForm<FormData>({
     resolver: zodResolver(formSchema),
     mode: "onSubmit",
@@ -55,8 +57,10 @@ const ChangePassword = () => {
     mutationFn: (data: UpdatePassword) =>
       UsersService.updatePasswordMe({ body: data, throwOnError: true }),
     onSuccess: () => {
-      showSuccessToast("Password updated successfully")
+      // A new password signs every session out, this one included.
+      showSuccessToast("Password updated successfully. Please log in again.")
       form.reset()
+      logout()
     },
     onError: (error) => handleError(error, showErrorToast),
   })

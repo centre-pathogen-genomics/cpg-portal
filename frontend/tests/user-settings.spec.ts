@@ -144,7 +144,8 @@ test.describe("Change password", () => {
 
     await expect(page.getByText("Password updated successfully")).toBeVisible()
 
-    await logOutUser(page)
+    // Changing the password signs this session out too.
+    await page.waitForURL("/login")
     await logInUser(page, email, newPassword)
   })
 })

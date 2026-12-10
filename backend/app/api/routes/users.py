@@ -209,6 +209,9 @@ def update_password_me(
 ) -> Any:
     """
     Update own password.
+
+    Signs the account out everywhere, including the session making this
+    request, and voids its outstanding emailed links.
     """
     password_verified, _ = verify_password(
         body.current_password, current_user.hashed_password
@@ -219,8 +222,8 @@ def update_password_me(
         raise HTTPException(
             status_code=400, detail="New password cannot be the same as the current one"
         )
-    hashed_password = get_password_hash(body.new_password)
-    current_user.hashed_password = hashed_password
+    crud.revoke_user_access(session=session, user=current_user)
+    current_user.hashed_password = get_password_hash(body.new_password)
     session.add(current_user)
     session.commit()
     return Message(message="Password updated successfully")
