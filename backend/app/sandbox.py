@@ -252,3 +252,27 @@ def sandbox_exec_command(
         argv += ["--bind", f"{host_path}:{container_path}:ro"]
     argv += [image, *_shell(command)]
     return argv
+
+
+def sandbox_install_command(
+    *,
+    image: str,
+    writable: Sequence[Path],
+    tmp_dir: Path,
+    pwd: Path,
+    dns: str,
+    command: str,
+) -> list[str]:
+    """Build the ``apptainer exec`` argv for an install-time command.
+
+    Tool post-install and database install commands run in the same sandbox as
+    a run, with internet access and, read-write at the same path they have on
+    the worker, only the directories they install into (``writable``). Each of
+    them and ``tmp_dir`` must belong to the sandbox user.
+    """
+    argv = _exec_args(cpus=None, network=INTERNET_NETWORK, dns=dns)
+    argv += ["--pwd", str(pwd), "--bind", f"{tmp_dir}:{CONTAINER_TMP_DIR}"]
+    for path in writable:
+        argv += ["--bind", f"{path}:{path}"]
+    argv += [image, *_shell(command)]
+    return argv

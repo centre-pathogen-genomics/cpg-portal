@@ -3,9 +3,10 @@ import json
 import os
 import shutil
 import signal
+import tempfile
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -343,6 +344,49 @@ def setup_conda_env(session, run, run_command, conda_prefix: Path | None):
     return f"{sandbox.conda_activation(conda_prefix)} && {run_command}"
 
 
+async def run_post_install_in_sandbox(prefix: Path, command: str) -> tuple[int, str]:
+    """Run a tool's post-install command in the sandbox.
+
+    The command sees its own environment read-write and nothing else of the
+    worker: no other tool's environment, no reference data, no secrets. It
+    gets internet access, since post-install steps usually download.
+    """
+    sandbox.check_sandbox_image(settings.SANDBOX_IMAGE)
+    sandbox.check_sandbox_network(sandbox.INTERNET_NETWORK)
+
+    def hand_over() -> None:
+        sandbox.unshare_hardlinks(prefix)
+        sandbox.give_to_sandbox(prefix)
+
+    await asyncio.to_thread(hand_over)
+    scratch_root = Path(settings.TMP_PATH)
+    scratch_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=scratch_root) as scratch:
+        sandbox.give_to_sandbox(Path(scratch))
+        argv = sandbox.sandbox_install_command(
+            image=settings.SANDBOX_IMAGE,
+            writable=[prefix],
+            tmp_dir=Path(scratch),
+            pwd=prefix,
+            dns=settings.SANDBOX_DNS,
+            command=f"{sandbox.conda_activation(prefix)}; {command}",
+        )
+        process = await asyncio.create_subprocess_exec(
+            *argv,
+            env=sandbox.exec_env(),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        stdout, _ = await process.communicate()
+    assert process.returncode is not None
+    return process.returncode, stdout.decode(errors="replace").strip()
+
+
+def post_install_runner() -> Callable[[Path, str], Awaitable[tuple[int, str]]] | None:
+    """How a tool's post-install command runs: in the sandbox when it is on."""
+    return run_post_install_in_sandbox if settings.SANDBOX_ENABLED else None
+
+
 def sandbox_data_path() -> Path | None:
     """Reference data directory to expose to runs, if the worker has one."""
     path = Path(settings.SANDBOX_DATA_PATH)
@@ -618,6 +662,7 @@ async def install_tool(
         env_dict=tool.conda_env,
         post_install_command=post_install_command,
         version=tool.version,
+        post_install_runner=post_install_runner(),
     )
     try:
         if conda_env.is_created:
@@ -752,6 +797,7 @@ async def update_tool(
         env_dict=tool.conda_env or {},
         post_install_command=tool.post_install,
         version=tool.version,
+        post_install_runner=post_install_runner(),
     )
     try:
         stdout = await conda_env.update()

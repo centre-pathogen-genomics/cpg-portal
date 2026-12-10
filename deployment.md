@@ -280,9 +280,19 @@ environment. Tools that reach for other paths fail at runtime.
   Only useful for debugging a tool.
 
 The worker applies the `internet` rules before it starts, from
-`scripts/sandbox_setup.sh` in its command. They match traffic from the
+`scripts/sandbox_setup.sh` in its command, whatever `SANDBOX_NETWORK` is set
+to: that setting only picks the default for runs. They match traffic from the
 sandbox subnet only, so the worker keeps its own access to the database, redis
 and nats while a run is in progress.
+
+Install-time commands run in the same sandbox, with `internet` access. A
+tool's post-install command sees only its own conda environment, read-write;
+before it runs, the files the environment shares with conda's package cache
+are replaced by copies of their own, so an environment with a post-install
+command takes its full size on disk. A database's install command sees only
+its staging and config directories, and gets its install variables but none of
+the worker's environment. Creating a conda environment itself (`mamba env
+create`) still runs on the worker.
 
 A tool can override the portal's mode with its own "Network access" setting
 (Admin tab of the tool config): *Portal default* follows `SANDBOX_NETWORK`,

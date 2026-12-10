@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
@@ -22,6 +23,7 @@ from typing import Any
 from sqlalchemy import desc
 from sqlmodel import Session, select
 
+from app import sandbox
 from app.core.config import settings
 from app.models import (
     Database,
@@ -205,7 +207,13 @@ def resolve_install_env(
 
 
 def _size_bytes(path: Path) -> int:
-    return sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
+    # lstat: a link the install command left behind must not count, or reveal
+    # the size of, a file elsewhere on the worker.
+    return sum(
+        item.lstat().st_size
+        for item in path.rglob("*")
+        if not item.is_symlink() and item.is_file()
+    )
 
 
 def _write_manifest(
@@ -224,9 +232,12 @@ def _write_manifest(
             if InstallVar.model_validate(var).secret
         ],
     }
-    (directory / MANIFEST_NAME).write_text(
-        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
-    )
+    path = directory / MANIFEST_NAME
+    # The install command may have left a link at this name; writing through it
+    # would let it overwrite a file of its choosing on the worker.
+    path.unlink(missing_ok=True)
+    with open(path, "x", encoding="utf-8") as manifest_file:
+        manifest_file.write(json.dumps(manifest, indent=2) + "\n")
 
 
 def _publish(staging: Path, target: Path) -> None:
@@ -264,37 +275,66 @@ async def install_version(
     root = artifacts_root()
     staging = root / STAGING_DIR / f"{version.id}-{uuid.uuid4().hex}"
     config = staging.parent / f"{staging.name}-config"
+    scratch = staging.parent / f"{staging.name}-tmp"
     staging.mkdir(parents=True)
     config.mkdir(parents=True)
+    scratch.mkdir(parents=True)
 
-    env = os.environ.copy()
-    env.update(values)
-    env.update(
-        {
-            "CPG_DATA_DIR": str(staging),
-            "CPG_DATA_CONFIG": str(config),
-            "CPG_DATA_NAME": database.name,
-            "CPG_DATA_VERSION": version.version,
-        }
-    )
+    # Only the install's own variables, never the worker's environment with
+    # its database and API secrets.
+    command_env = {
+        **values,
+        "CPG_DATA_DIR": str(staging),
+        "CPG_DATA_CONFIG": str(config),
+        "CPG_DATA_NAME": database.name,
+        "CPG_DATA_VERSION": version.version,
+    }
 
     published = False
+    process = None
     try:
         log(f"Running install for {database.name} {version.version}")
-        process = await asyncio.create_subprocess_shell(
-            version.install_command,
+        if settings.SANDBOX_ENABLED:
+            sandbox.check_sandbox_image(settings.SANDBOX_IMAGE)
+            sandbox.check_sandbox_network(sandbox.INTERNET_NETWORK)
+            for directory in (staging, config, scratch):
+                sandbox.give_to_sandbox(directory)
+            argv = sandbox.sandbox_install_command(
+                image=settings.SANDBOX_IMAGE,
+                writable=[staging, config],
+                tmp_dir=scratch,
+                pwd=staging,
+                dns=settings.SANDBOX_DNS,
+                command=version.install_command,
+            )
+            env = sandbox.exec_env(command_env)
+        else:
+            argv = ["/bin/bash", "-c", version.install_command]
+            env = {
+                "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+                "HOME": str(scratch),
+                "TMPDIR": str(scratch),
+                **command_env,
+            }
+        process = await asyncio.create_subprocess_exec(
+            *argv,
             cwd=staging,
             env=env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
-            executable="/bin/bash",
+            start_new_session=True,
         )
         assert process.stdout is not None
-        while True:
-            raw = await process.stdout.readline()
-            if not raw:
-                break
-            log(scrubber.scrub(raw.decode(errors="replace").rstrip()))
+        pending = b""
+        while chunk := await process.stdout.read(64 * 1024):
+            *lines, pending = (pending + chunk).split(b"\n")
+            if len(pending) > 64 * 1024:
+                lines.append(pending)
+                pending = b""
+            for raw in lines:
+                log(scrubber.scrub(raw.decode(errors="replace").rstrip()))
+        if pending:
+            log(scrubber.scrub(pending.decode(errors="replace").rstrip()))
         returncode = await process.wait()
         if returncode != 0:
             raise DataInstallError(
@@ -308,9 +348,13 @@ async def install_version(
         log(f"Install finished: {size} bytes")
         return version_path(version.id), size, None
     finally:
+        if process is not None and process.returncode is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            await process.wait()
         if not published:
             shutil.rmtree(staging, ignore_errors=True)
         shutil.rmtree(config, ignore_errors=True)
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def import_version(

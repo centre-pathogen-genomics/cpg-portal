@@ -22,6 +22,13 @@ from tests.utils.user import create_random_user
 from tests.utils.utils import random_lower_string
 
 
+@pytest.fixture(autouse=True)
+def _install_without_sandbox(monkeypatch) -> None:
+    """These tests are about what an install does, not where: they run the
+    command directly instead of in an apptainer container."""
+    monkeypatch.setattr(settings, "SANDBOX_ENABLED", False)
+
+
 def _database(
     db: Session,
     command: str,
@@ -389,3 +396,23 @@ def test_import_version_copies_an_existing_tree(
     assert (path / "hello.txt").read_text() == "hello"
     assert (path / data_service.MANIFEST_NAME).is_file()
     assert size > 0
+
+
+def test_install_command_does_not_see_the_worker_environment(
+    db: Session, monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setattr(settings, "DATA_ARTIFACTS_PATH", str(tmp_path / "artifacts"))
+    monkeypatch.setenv("WORKER_ONLY_SECRET", "worker-secret")
+    database = _database(
+        db,
+        'mkdir -p "$CPG_DATA_DIR"; printf "%s" "${WORKER_ONLY_SECRET:-}" '
+        '> "$CPG_DATA_DIR/seen.txt"',
+    )
+    version = _version(db, database)
+
+    assert (
+        asyncio.run(install_database_version(version_id=version.id, session=db)) is True
+    )
+
+    seen = tmp_path / "artifacts" / str(version.id) / "seen.txt"
+    assert seen.read_text() == ""

@@ -1,4 +1,6 @@
 import asyncio
+import shutil
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -26,12 +28,18 @@ class CondaEnvManger:
         env_dict: dict,
         post_install_command: str = None,
         version: str | None = None,
+        post_install_runner: Callable[[Path, str], Awaitable[tuple[int, str]]]
+        | None = None,
     ):
+        """``post_install_runner(prefix, command)`` runs the post-install
+        command, returning its exit code and output; without one the command
+        runs on this machine with the environment activated."""
         self.env_dict = env_dict
         self.post_install_command = post_install_command
         self.path = path
         self.activate_command = f"source /opt/conda/bin/activate '{self.path}'"
         self.version = version
+        self.post_install_runner = post_install_runner
 
     @property
     def is_created(self):
@@ -61,11 +69,16 @@ class CondaEnvManger:
             executable="/bin/bash",
         )
         stdout, _ = await proc.communicate()
-        return proc.returncode, stdout.decode().strip()
+        return proc.returncode, stdout.decode(errors="replace").strip()
 
     async def _run_post_install(self):
-        command = f"{self.activate_command}; {self.format_with_version(self.post_install_command)}"
-        returncode, stdout = await self._run_command(command, cwd=self.path)
+        command = self.format_with_version(self.post_install_command)
+        if self.post_install_runner is not None:
+            returncode, stdout = await self.post_install_runner(self.path, command)
+        else:
+            returncode, stdout = await self._run_command(
+                f"{self.activate_command}; {command}", cwd=self.path
+            )
         if returncode != 0:
             raise CondaEnvMangerInstallError(stdout)
         return stdout
@@ -107,10 +120,13 @@ class CondaEnvManger:
             raise CondaEnvMangerRemoveError(
                 f"Conda environment '{self.path}' does not exist"
             )
-        command = f"conda env remove --yes -p {self.path}"
-        returncode, stdout = await self._run_command(command)
-        if returncode != 0:
-            raise CondaEnvMangerRemoveError(stdout)
+        # Deleting the directory, instead of `conda env remove`, does not run
+        # the pre-unlink scripts inside the environment, which the sandboxed
+        # post-install command could write, as root.
+        try:
+            await asyncio.to_thread(shutil.rmtree, self.path)
+        except OSError as e:
+            raise CondaEnvMangerRemoveError(str(e)) from e
 
     async def pin(self) -> str:
         if not self.path.exists():

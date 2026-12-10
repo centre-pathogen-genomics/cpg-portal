@@ -8,9 +8,12 @@
 #    "systemd cgroups" in apptainer.conf, set when the image is built). That
 #    requires the container's cgroup root to delegate its controllers to
 #    children and to hold no processes of its own.
-# 2. Network: with SANDBOX_NETWORK=internet the sandbox gets a network namespace
-#    of its own, masqueraded out of the worker for internet access, while every
-#    private destination - the database, redis, nats - is dropped.
+# 2. Network: the "internet" sandbox network gets a namespace of its own,
+#    masqueraded out of the worker for internet access, while every private
+#    destination - the database, redis, nats - is dropped. The rules are applied
+#    whatever SANDBOX_NETWORK says: it only picks the default for runs, while
+#    tools can ask for internet access themselves and install commands (tool
+#    post-install, database downloads) always use it.
 #
 # The rules only match traffic from the sandbox subnet, so the worker itself
 # keeps its access to the database, redis and nats while a run is in progress.
@@ -45,13 +48,8 @@ else
     echo "cgroup v2 is not writable, runs cannot be limited to their CPUs" >&2
 fi
 
-mode="${SANDBOX_NETWORK:-none}"
 ready_file="/run/sandbox-network-ready"
 rm -f "$ready_file"
-if [ "$mode" != "internet" ]; then
-    echo "Sandbox network mode '$mode': no network rules to apply."
-    exit 0
-fi
 
 subnet="10.99.0.0/24"
 dns="${SANDBOX_DNS:-1.1.1.1}"
