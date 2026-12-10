@@ -1,12 +1,12 @@
-import { useEffect, useMemo } from "react";
-import { type RenderableFile, useFileBlob, useFileText } from "./fileSource";
+import { useEffect, useMemo, useState } from "react"
+import { type RenderableFile, useFileBlob, useFileText } from "./fileSource"
 
 const RASTER_TYPES: Record<string, string> = {
   png: "image/png",
   jpeg: "image/jpeg",
-};
+}
 
-const imageClassName = "max-h-[500px] object-contain";
+const imageClassName = "max-h-[500px] object-contain"
 
 /**
  * Run outputs are untrusted. SVG can carry script, which a same-origin `blob:`
@@ -16,48 +16,39 @@ const imageClassName = "max-h-[500px] object-contain";
  * sizing and zoom behaviour (and never runs SVG script inline).
  */
 const SvgImage = ({ file }: { file: RenderableFile }) => {
-  const svg = useFileText(file);
+  const svg = useFileText(file)
   const imageUrl = useMemo(
     () => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
     [svg],
-  );
-  return <img src={imageUrl} alt="Rendered file" className={imageClassName} />;
-};
+  )
+  return <img src={imageUrl} alt="Rendered file" className={imageClassName} />
+}
 
 const RasterImage = ({ file }: { file: RenderableFile }) => {
-  const blob = useFileBlob(file);
+  const blob = useFileBlob(file)
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
+  const type = RASTER_TYPES[file.file_type ?? ""] ?? "application/octet-stream"
 
   // Pin the blob's type to the raster type the renderer was chosen for, so a
   // response labelled `image/svg+xml` cannot turn this into a same-origin SVG
   // document. `<img>` sniffs raster formats, so the label never breaks display.
   // One URL per blob, released when the image is swapped out or unmounted.
-  const imageUrl = useMemo(
-    () =>
-      URL.createObjectURL(
-        blob.slice(
-          0,
-          blob.size,
-          RASTER_TYPES[file.file_type ?? ""] ?? "application/octet-stream",
-        ),
-      ),
-    [blob, file.file_type],
-  );
   useEffect(() => {
-    const url = URL.createObjectURL(blob);
-    setImageUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [blob]);
+    const url = URL.createObjectURL(blob.slice(0, blob.size, type))
+    setImageUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [blob, type])
 
-  if (!imageUrl) return null;
+  if (!imageUrl) return null
 
-  return <img src={imageUrl} alt="Rendered file" className={imageClassName} />;
-};
+  return <img src={imageUrl} alt="Rendered file" className={imageClassName} />
+}
 
 const ImageFile = ({ file }: { file: RenderableFile }) =>
   file.file_type === "svg" ? (
     <SvgImage file={file} />
   ) : (
     <RasterImage file={file} />
-  );
+  )
 
-export default ImageFile;
+export default ImageFile
