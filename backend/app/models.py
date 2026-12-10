@@ -1065,6 +1065,8 @@ class Run(RunBase, table=True):
     # threads, so it need not match the threads the run reserved (`cpus`).
     metrics: list[dict] | None = Field(default_factory=list, sa_column=Column(JSON))
     stdout: str | None = None
+    # Free-text notes the owner keeps about the run.
+    notes: str | None = None
     tool_id: uuid.UUID = Field(foreign_key="tool.id", nullable=False)
     tool: Tool = Relationship(back_populates="runs")
     owner_id: uuid.UUID = Field(foreign_key="user.id", nullable=False)
@@ -1246,8 +1248,13 @@ class FilesStatistics(SQLModel):
     total_size: int
 
 
+class RunNotesUpdate(SQLModel):
+    notes: str
+
+
 class RunPublic(RunPublicMinimal):
     stdout: str | None = None
+    notes: str | None = None
     command: str | None = None
     data: list[RunDataSelection] | None = None
     # The profiler series, kept out of the list payload.

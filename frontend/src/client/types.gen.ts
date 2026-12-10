@@ -1080,6 +1080,16 @@ export type RunDataSelection = {
 };
 
 /**
+ * RunNotesUpdate
+ */
+export type RunNotesUpdate = {
+    /**
+     * Notes
+     */
+    notes: string;
+};
+
+/**
  * RunPublic
  */
 export type RunPublic = {
@@ -1139,6 +1149,10 @@ export type RunPublic = {
      * Stdout
      */
     stdout?: string | null;
+    /**
+     * Notes
+     */
+    notes?: string | null;
     /**
      * Command
      */
@@ -4936,6 +4950,36 @@ export type RunsRenameRunResponses = {
 };
 
 export type RunsRenameRunResponse = RunsRenameRunResponses[keyof RunsRenameRunResponses];
+
+export type RunsUpdateRunNotesData = {
+    body: RunNotesUpdate;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/runs/{id}/notes';
+};
+
+export type RunsUpdateRunNotesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RunsUpdateRunNotesError = RunsUpdateRunNotesErrors[keyof RunsUpdateRunNotesErrors];
+
+export type RunsUpdateRunNotesResponses = {
+    /**
+     * Successful Response
+     */
+    200: RunPublic;
+};
+
+export type RunsUpdateRunNotesResponse = RunsUpdateRunNotesResponses[keyof RunsUpdateRunNotesResponses];
 
 export type RunsToggleRunSharingData = {
     body?: never;

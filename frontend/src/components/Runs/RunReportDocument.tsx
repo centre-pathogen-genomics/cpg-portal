@@ -201,6 +201,11 @@ function ReportMetadata({ run, origin }: { run: RunPublic; origin: string }) {
       ),
     })
   }
+  if (run.notes)
+    items.push({
+      title: "Notes",
+      value: <div className="whitespace-pre-wrap break-words">{run.notes}</div>,
+    })
 
   return (
     <section className="report-block mb-6 flex flex-col gap-2">

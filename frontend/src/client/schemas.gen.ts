@@ -1864,6 +1864,18 @@ export const RunDataSelectionSchema = {
     description: 'The exact database version a run mounted.'
 } as const;
 
+export const RunNotesUpdateSchema = {
+    properties: {
+        notes: {
+            type: 'string',
+            title: 'Notes'
+        }
+    },
+    type: 'object',
+    required: ['notes'],
+    title: 'RunNotesUpdate'
+} as const;
+
 export const RunPublicSchema = {
     properties: {
         id: {
@@ -1977,6 +1989,17 @@ export const RunPublicSchema = {
                 }
             ],
             title: 'Stdout'
+        },
+        notes: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Notes'
         },
         command: {
             anyOf: [

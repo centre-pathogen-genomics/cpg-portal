@@ -18,6 +18,7 @@ from app.models import (
     Param,
     ParamType,
     Run,
+    RunNotesUpdate,
     RunPublic,
     RunsPublicMinimal,
     RunStatus,
@@ -643,6 +644,35 @@ def rename_run(
     session.add(run)
     session.commit()
     session.refresh(run)
+
+    return run
+
+
+@router.patch("/{id}/notes", response_model=RunPublic)
+def update_run_notes(
+    session: SessionDep,
+    current_user: CurrentUser,
+    id: uuid.UUID,
+    notes: RunNotesUpdate,
+) -> Any:
+    """
+    Set the notes on a specific run by ID.
+    """
+    run = session.get(Run, id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    # Notes are the owner's annotations, like the name.
+    if run.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+
+    text = notes.notes.strip()
+    if text != (run.notes or ""):
+        # An emptied field clears the note.
+        run.notes = text or None
+        session.add(run)
+        session.commit()
+        session.refresh(run)
 
     return run
 

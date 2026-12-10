@@ -157,7 +157,7 @@ function RunDetailContent({ run }: { run: RunPublic }) {
         <EditRunName run={run} editable={isOwner} />
       </div>
       <div className="my-4">
-        <RunMetadata run={run} />
+        <RunMetadata run={run} editable={isOwner} />
       </div>
       <RunTimeline
         steps={run.tool.timeline ?? []}
