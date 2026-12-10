@@ -95,8 +95,8 @@ function ReportFileCard({
   return (
     <div className="report-block flex flex-col gap-2 rounded-lg border p-3">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="font-semibold">{file.name}</h3>
-        <span className="text-muted-foreground text-sm">
+        <h3 className="min-w-0 break-words font-semibold">{file.name}</h3>
+        <span className="shrink-0 whitespace-nowrap text-muted-foreground text-sm">
           {file.size != null
             ? humanReadableFileSize(file.size)
             : "Unknown size"}
