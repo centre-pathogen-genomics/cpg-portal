@@ -49,6 +49,11 @@ from app.wsmanager import manager
 
 SessionDep = Annotated[Session, TaskiqDepends(get_db)]
 
+# Run output is read in chunks of this size. A line longer than
+# MAX_LOG_LINE_BYTES is logged in pieces instead of being held until it ends.
+LOG_CHUNK_BYTES = 64 * 1024
+MAX_LOG_LINE_BYTES = 64 * 1024
+
 WORK_SUBDIR = "work"
 INPUTS_SUBDIR = "inputs"
 TMP_SUBDIR = "tmp"
@@ -98,34 +103,43 @@ async def run_command_in_subprocess(
     print(f"Run(id={run_id}) started with PID: {process.pid}")
     log_lines = []  # Buffer to store logs in memory
 
-    async def read_stdout():
-        run = session.execute(select(Run).where(Run.id == run_id)).scalar_one()
-        # Read output line by line as it becomes available.
-        while True:
-            line = await process.stdout.readline()
-            if not line:
-                break  # EOF reached
-            decoded_line = line.decode().rstrip()
-            print(decoded_line)
-            log_lines.append(decoded_line)
+    def record_line(line: str) -> None:
+        print(line)
+        log_lines.append(line)
 
-            # Update the DB immediately
-            try:
-                # For immediate update
-                session.refresh(run)
-                run.stdout += decoded_line + "\n"
-                session.add(run)
-                session.commit()
-                await manager.broadcast(
-                    json.dumps(
-                        {
-                            "log": decoded_line,
-                        }
-                    ),
-                    str(run_id),
-                )
-            except Exception as e:
-                print(f"DB update error for Run(id={run_id}): {e}")
+    async def publish_line(run: Run, line: str) -> None:
+        # Update the DB immediately
+        try:
+            session.refresh(run)
+            run.stdout = (run.stdout or "") + line + "\n"
+            session.add(run)
+            session.commit()
+            await manager.broadcast(json.dumps({"log": line}), str(run_id))
+        except Exception as e:
+            print(f"DB update error for Run(id={run_id}): {e}")
+
+    async def read_stdout() -> None:
+        assert process.stdout is not None
+        run = session.execute(select(Run).where(Run.id == run_id)).scalar_one()
+        # Read output as it becomes available. Tool output is not trusted to be
+        # UTF-8, nor to end its lines.
+        pending = b""
+        while True:
+            chunk = await process.stdout.read(LOG_CHUNK_BYTES)
+            if chunk:
+                pending += chunk
+                *lines, pending = pending.split(b"\n")
+                if len(pending) > MAX_LOG_LINE_BYTES:
+                    lines.append(pending)
+                    pending = b""
+            else:
+                lines = [pending] if pending else []
+            for raw in lines:
+                line = raw.decode(errors="replace").rstrip()
+                record_line(line)
+                await publish_line(run, line)
+            if not chunk:
+                break  # EOF reached
 
     async def monitor_cancellation():
         # Periodically check if the run status has been changed to 'cancelled'
@@ -192,7 +206,18 @@ async def run_command_in_subprocess(
                     metrics_session.commit()
 
     # Read the logs, watch for cancellation, and profile the run together.
-    await asyncio.gather(read_stdout(), monitor_cancellation(), sample_metrics())
+    try:
+        await asyncio.gather(read_stdout(), monitor_cancellation(), sample_metrics())
+    finally:
+        if process.returncode is None:
+            # Following the command failed. The caller marks the run failed and
+            # hands its CPUs to the next run, so the command must not go on.
+            print(f"Run(id={run_id}) lost its log; killing its process group.")
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await process.wait()
 
     # Wait for the process to finish
     await process.wait()

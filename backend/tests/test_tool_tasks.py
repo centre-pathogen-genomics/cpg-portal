@@ -135,3 +135,53 @@ def test_run_tool_duplicate_delivery_is_a_no_op(
     db.refresh(run)
     assert run.status == RunStatus.completed
     assert marker.read_text().splitlines() == ["ran"]
+
+
+def test_run_tool_follows_undecodable_and_overlong_output(
+    db: Session, monkeypatch, tmp_path
+) -> None:
+    """Output that is not UTF-8, or a line longer than the stream buffer, must
+    not end the run's tracking while the command keeps running."""
+    monkeypatch.setattr(settings, "SANDBOX_ENABLED", False)
+    monkeypatch.setattr(settings, "TMP_PATH", str(tmp_path))
+    monkeypatch.setattr(settings, "RUN_METRICS_INTERVAL", 0)
+
+    async def fake_broadcast(*args, **kwargs):  # noqa: ANN002, ANN003, ARG001
+        return None
+
+    async def fake_dispatch(session) -> list:  # noqa: ARG001
+        return []
+
+    monkeypatch.setattr("app.wsmanager.manager.broadcast", fake_broadcast)
+    monkeypatch.setattr("app.tasks.dispatch_pending_runs", fake_dispatch)
+
+    owner = create_random_user(db)
+    tool = Tool(
+        name=f"tool-{random_lower_string()}",
+        command="echo hello",
+        enabled=True,
+        status=ToolStatus.installed,
+    )
+    db.add(tool)
+    db.commit()
+    run = Run(
+        status=RunStatus.pending,
+        command=(
+            "printf 'bad \\377 byte\\n'; head -c 200000 /dev/zero | tr '\\0' x; "
+            "echo; echo done"
+        ),
+        params={},
+        tool_id=tool.id,
+        owner_id=owner.id,
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+
+    assert asyncio.run(run_tool(run.id, run.command, session=db)) is True
+    db.refresh(run)
+    assert run.status == RunStatus.completed
+    lines = run.stdout.splitlines()
+    assert lines[0] == "bad \ufffd byte"
+    assert "".join(lines[1:-1]) == "x" * 200000
+    assert lines[-1] == "done"
