@@ -22,6 +22,7 @@ from app.core.turnstile import verify_turnstile
 from app.models import (
     AccountActivation,
     AuthTokenPurpose,
+    EmailChangeConfirm,
     File,
     Message,
     Run,
@@ -41,6 +42,8 @@ from app.models import (
 from app.utils import (
     generate_account_activation_email,
     generate_account_approved_email,
+    generate_change_email_email,
+    generate_email_change_notice_email,
     generate_new_account_email,
     generate_signup_pending_approval_email,
     send_email,
@@ -187,20 +190,95 @@ def update_user_me(
 ) -> Any:
     """
     Update own user.
-    """
 
-    if user_in.email:
-        existing_user = crud.get_user_by_mailbox(session=session, email=user_in.email)
+    A new email is not applied here: a single-use confirmation link goes to
+    the new address (and a notice to the current one), and the change takes
+    effect through POST /users/confirm-email. The response still carries the
+    current email until then.
+    """
+    user_data = user_in.model_dump(exclude_unset=True)
+    new_email = user_data.pop("email", None)
+    if new_email == current_user.email:
+        new_email = None
+    if new_email is not None:
+        if not settings.emails_enabled:
+            raise HTTPException(
+                status_code=400,
+                detail="Changing your email needs a confirmation email, but "
+                "email is not configured on this server. Ask an administrator "
+                "to change it.",
+            )
+        existing_user = crud.get_user_by_mailbox(session=session, email=new_email)
         if existing_user and existing_user.id != current_user.id:
             raise HTTPException(
                 status_code=409, detail="User with this email already exists"
             )
-    user_data = user_in.model_dump(exclude_unset=True)
+        check_rate_limit(
+            effective_limit(settings.RATE_LIMIT_EMAIL_CHANGE),
+            str(current_user.id),
+            "email-change",
+        )
     current_user.sqlmodel_update(user_data)
     session.add(current_user)
-    session.commit()
+    if new_email is None:
+        session.commit()
+    else:
+        # Commits the profile update together with the token.
+        token = crud.create_email_change_token(
+            session=session, user=current_user, new_email=new_email
+        )
+        confirmation = generate_change_email_email(
+            email_to=new_email, username=current_user.email, token=token
+        )
+        send_email(
+            email_to=new_email,
+            subject=confirmation.subject,
+            html_content=confirmation.html_content,
+        )
+        notice = generate_email_change_notice_email(
+            email_to=current_user.email, new_email=new_email
+        )
+        send_email(
+            email_to=current_user.email,
+            subject=notice.subject,
+            html_content=notice.html_content,
+        )
     session.refresh(current_user)
     return current_user
+
+
+@router.post("/confirm-email", public=True, response_model=Message)
+def confirm_email(session: SessionDep, body: EmailChangeConfirm) -> Any:
+    """
+    Apply a pending email change from the link sent to the new address.
+
+    The token is random, single-use and stored server-side (hashed). Applying
+    the change signs the account out everywhere and voids its other emailed
+    links, which were addressed to the old email.
+    """
+    consumed = crud.consume_email_change_token(session=session, token=body.token)
+    # same response for unknown / expired / replayed / wrong-purpose / inactive
+    if consumed is None or not consumed[0].is_active:
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+    user, new_email = consumed
+    existing_user = crud.get_user_by_mailbox(session=session, email=new_email)
+    if existing_user and existing_user.id != user.id:
+        raise HTTPException(
+            status_code=409, detail="User with this email already exists"
+        )
+    crud.revoke_user_access(session=session, user=user)
+    user.email = new_email
+    user.email_verified = True
+    session.add(user)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        # Another account took the mailbox after the check above.
+        session.rollback()
+        raise HTTPException(
+            status_code=409, detail="User with this email already exists"
+        ) from exc
+    return Message(message="Email updated. Please log in with your new email.")
 
 
 @router.patch("/me/password", action="update_self", response_model=Message)

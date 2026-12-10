@@ -181,7 +181,13 @@ class UserUpdate(SQLModel):
 
 class UserUpdateMe(SQLModel):
     full_name: str | None = Field(default=None, max_length=255)
+    # A new address is not applied here: PATCH /users/me emails a confirmation
+    # link to it, and POST /users/confirm-email applies it.
     email: EmailStr | None = Field(default=None, max_length=255)
+
+
+class EmailChangeConfirm(SQLModel):
+    token: str
 
 
 class UpdatePassword(SQLModel):
@@ -293,11 +299,13 @@ class SignupBlocklistEntriesPublic(SQLModel):
 class AuthTokenPurpose(StrEnum):
     ACTIVATE = "activate"
     RESET = "reset"
+    CHANGE_EMAIL = "change_email"
 
 
 class AuthToken(SQLModel, table=True):
     """
-    Single-use, server-side token for account activation and password reset.
+    Single-use, server-side token for account activation, password reset and
+    email change confirmation.
 
     The emailed token is random and only its SHA-256 is stored here, so there is
     no signature to forge: leaking SECRET_KEY (or reading this table) does not
@@ -314,6 +322,8 @@ class AuthToken(SQLModel, table=True):
     token_hash: str = Field(max_length=64, nullable=False, unique=True, index=True)
     expires_at: datetime = Field(nullable=False)
     created_at: datetime = Field(default_factory=_utcnow_naive, nullable=False)
+    # The address a CHANGE_EMAIL token applies once confirmed; unset otherwise.
+    new_email: str | None = Field(default=None, max_length=255)
 
 
 # Properties to return via API, id is always required

@@ -15,6 +15,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RecoverPasswordRouteImport } from './routes/recover-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as LocalRunnerRouteImport } from './routes/local-runner'
+import { Route as ConfirmEmailRouteImport } from './routes/confirm-email'
 import { Route as ActivateAccountRouteImport } from './routes/activate-account'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as LayoutRouteImport } from './routes/_layout'
@@ -64,6 +65,11 @@ const LoginRoute = LoginRouteImport.update({
 const LocalRunnerRoute = LocalRunnerRouteImport.update({
   id: '/local-runner',
   path: '/local-runner',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfirmEmailRoute = ConfirmEmailRouteImport.update({
+  id: '/confirm-email',
+  path: '/confirm-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ActivateAccountRoute = ActivateAccountRouteImport.update({
@@ -172,6 +178,7 @@ export interface FileRoutesByFullPath {
   '/': typeof LayoutIndexRoute
   '/about': typeof AboutRoute
   '/activate-account': typeof ActivateAccountRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/local-runner': typeof LocalRunnerRoute
   '/login': typeof LoginRoute
   '/recover-password': typeof RecoverPasswordRoute
@@ -198,6 +205,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/activate-account': typeof ActivateAccountRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/local-runner': typeof LocalRunnerRoute
   '/login': typeof LoginRoute
   '/recover-password': typeof RecoverPasswordRoute
@@ -226,6 +234,7 @@ export interface FileRoutesById {
   '/_layout': typeof LayoutRouteWithChildren
   '/about': typeof AboutRoute
   '/activate-account': typeof ActivateAccountRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/local-runner': typeof LocalRunnerRoute
   '/login': typeof LoginRoute
   '/recover-password': typeof RecoverPasswordRoute
@@ -256,6 +265,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/activate-account'
+    | '/confirm-email'
     | '/local-runner'
     | '/login'
     | '/recover-password'
@@ -282,6 +292,7 @@ export interface FileRouteTypes {
   to:
     | '/about'
     | '/activate-account'
+    | '/confirm-email'
     | '/local-runner'
     | '/login'
     | '/recover-password'
@@ -309,6 +320,7 @@ export interface FileRouteTypes {
     | '/_layout'
     | '/about'
     | '/activate-account'
+    | '/confirm-email'
     | '/local-runner'
     | '/login'
     | '/recover-password'
@@ -338,6 +350,7 @@ export interface RootRouteChildren {
   LayoutRoute: typeof LayoutRouteWithChildren
   AboutRoute: typeof AboutRoute
   ActivateAccountRoute: typeof ActivateAccountRoute
+  ConfirmEmailRoute: typeof ConfirmEmailRoute
   LocalRunnerRoute: typeof LocalRunnerRoute
   LoginRoute: typeof LoginRoute
   RecoverPasswordRoute: typeof RecoverPasswordRoute
@@ -388,6 +401,13 @@ declare module '@tanstack/react-router' {
       path: '/local-runner'
       fullPath: '/local-runner'
       preLoaderRoute: typeof LocalRunnerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confirm-email': {
+      id: '/confirm-email'
+      path: '/confirm-email'
+      fullPath: '/confirm-email'
+      preLoaderRoute: typeof ConfirmEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/activate-account': {
@@ -599,6 +619,7 @@ const rootRouteChildren: RootRouteChildren = {
   LayoutRoute: LayoutRouteWithChildren,
   AboutRoute: AboutRoute,
   ActivateAccountRoute: ActivateAccountRoute,
+  ConfirmEmailRoute: ConfirmEmailRoute,
   LocalRunnerRoute: LocalRunnerRoute,
   LoginRoute: LoginRoute,
   RecoverPasswordRoute: RecoverPasswordRoute,

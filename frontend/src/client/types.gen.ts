@@ -411,6 +411,16 @@ export type DatabaseVersionPublic = {
 };
 
 /**
+ * EmailChangeConfirm
+ */
+export type EmailChangeConfirm = {
+    /**
+     * Token
+     */
+    token: string;
+};
+
+/**
  * FileDetailPublic
  */
 export type FileDetailPublic = {
@@ -2765,6 +2775,31 @@ export type UsersUpdateUserMeResponses = {
 };
 
 export type UsersUpdateUserMeResponse = UsersUpdateUserMeResponses[keyof UsersUpdateUserMeResponses];
+
+export type UsersConfirmEmailData = {
+    body: EmailChangeConfirm;
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/confirm-email';
+};
+
+export type UsersConfirmEmailErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UsersConfirmEmailError = UsersConfirmEmailErrors[keyof UsersConfirmEmailErrors];
+
+export type UsersConfirmEmailResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type UsersConfirmEmailResponse = UsersConfirmEmailResponses[keyof UsersConfirmEmailResponses];
 
 export type UsersUpdatePasswordMeData = {
     body: UpdatePassword;

@@ -115,6 +115,39 @@ def generate_account_activation_email(
     return EmailData(html_content=html_content, subject=subject)
 
 
+def generate_change_email_email(email_to: str, username: str, token: str) -> EmailData:
+    """The confirmation link sent to the address an account wants to switch to."""
+    project_name = settings.PROJECT_NAME
+    subject = f"{project_name} - Confirm your new email address"
+    link = f"{settings.FRONTEND_HOST}/confirm-email?token={token}"
+    html_content = render_email_template(
+        template_name="change_email.html",
+        context={
+            "project_name": settings.PROJECT_NAME,
+            "username": username,
+            "email": email_to,
+            "valid_hours": settings.EMAIL_RESET_TOKEN_EXPIRE_HOURS,
+            "link": link,
+        },
+    )
+    return EmailData(html_content=html_content, subject=subject)
+
+
+def generate_email_change_notice_email(email_to: str, new_email: str) -> EmailData:
+    """The heads-up sent to the current address when a change is requested."""
+    project_name = settings.PROJECT_NAME
+    subject = f"{project_name} - Email change requested"
+    html_content = render_email_template(
+        template_name="email_change_notice.html",
+        context={
+            "project_name": settings.PROJECT_NAME,
+            "email": email_to,
+            "new_email": new_email,
+        },
+    )
+    return EmailData(html_content=html_content, subject=subject)
+
+
 def generate_account_approved_email(email_to: str, username: str) -> EmailData:
     project_name = settings.PROJECT_NAME
     subject = f"{project_name} - Account approved"

@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -18,6 +19,7 @@ from app.models import (
     User,
     UserCreate,
 )
+from app.utils import generate_change_email_email
 from tests.utils.user import create_random_user, user_authentication_headers
 from tests.utils.utils import random_email, random_lower_string
 
@@ -93,7 +95,9 @@ def test_get_users_normal_user_me(
 def test_stale_user_token_is_rejected_but_allows_anonymous_routes(
     client: TestClient,
 ) -> None:
-    token = create_access_token(subject=uuid.uuid4(), expires_delta=timedelta(minutes=5))
+    token = create_access_token(
+        subject=uuid.uuid4(), expires_delta=timedelta(minutes=5)
+    )
     headers = {"Authorization": f"Bearer {token}"}
 
     current_user = client.get(
@@ -272,9 +276,7 @@ def test_update_superuser_forbidden(
 ) -> None:
     """The superuser row is server-managed: users:update cannot modify it,
     not even its email, password or quotas, and not by the superuser itself."""
-    me = client.get(
-        f"{settings.API_V1_STR}/users/me", headers=superuser_token_headers
-    )
+    me = client.get(f"{settings.API_V1_STR}/users/me", headers=superuser_token_headers)
     superuser_id = me.json()["id"]
     r = client.patch(
         f"{settings.API_V1_STR}/users/{superuser_id}",
@@ -289,9 +291,7 @@ def test_delete_superuser_forbidden(
     client: TestClient, superuser_token_headers: dict[str, str]
 ) -> None:
     """The superuser cannot be deleted through the API."""
-    me = client.get(
-        f"{settings.API_V1_STR}/users/me", headers=superuser_token_headers
-    )
+    me = client.get(f"{settings.API_V1_STR}/users/me", headers=superuser_token_headers)
     superuser_id = me.json()["id"]
     r = client.delete(
         f"{settings.API_V1_STR}/users/{superuser_id}",
@@ -338,70 +338,125 @@ def test_retrieve_users(
         assert "email" in item
 
 
-def test_update_user_me(
-    client: TestClient, normal_user_token_headers: dict[str, str], db: Session
-) -> None:
-    full_name = "Updated Name"
-    email = random_email()
-    data = {"full_name": full_name, "email": email}
-    r = client.patch(
-        f"{settings.API_V1_STR}/users/me",
-        headers=normal_user_token_headers,
-        json=data,
+def _email_enabled() -> Any:
+    return patch("app.core.config.settings.SMTP_HOST", "smtp.example.com")
+
+
+def _make_user_with_headers(
+    client: TestClient, db: Session
+) -> tuple[User, str, dict[str, str]]:
+    password = random_lower_string()
+    user = crud.create_user(
+        session=db, user_create=UserCreate(email=random_email(), password=password)
     )
-    assert r.status_code == 200
-    updated_user = r.json()
-    assert updated_user["email"] == email
-    assert updated_user["full_name"] == full_name
-
-    user_query = select(User).where(User.email == email)
-    user_db = db.exec(user_query).first()
-    assert user_db
-    assert user_db.email == email
-    assert user_db.full_name == full_name
+    headers = user_authentication_headers(
+        client=client, email=user.email, password=password
+    )
+    return user, password, headers
 
 
-def test_update_password_me(
-    client: TestClient, superuser_token_headers: dict[str, str], db: Session
+def test_update_user_me_email_waits_for_confirmation(
+    client: TestClient, db: Session
 ) -> None:
+    user, _, headers = _make_user_with_headers(client, db)
+    old_email = user.email
+    new_email = random_email()
+    with (
+        _email_enabled(),
+        patch("app.api.routes.users.send_email") as send,
+        patch(
+            "app.api.routes.users.generate_change_email_email",
+            wraps=generate_change_email_email,
+        ) as generate,
+    ):
+        r = client.patch(
+            f"{settings.API_V1_STR}/users/me",
+            headers=headers,
+            json={"full_name": "Updated Name", "email": new_email},
+        )
+    assert r.status_code == 200
+    # the name applies at once, the email only after confirmation
+    assert r.json()["full_name"] == "Updated Name"
+    assert r.json()["email"] == old_email
+    db.refresh(user)
+    assert user.email == old_email
+    assert {call.kwargs["email_to"] for call in send.call_args_list} == {
+        new_email,
+        old_email,
+    }
+    token = generate.call_args.kwargs["token"]
+
+    r = client.post(f"{settings.API_V1_STR}/users/confirm-email", json={"token": token})
+    assert r.status_code == 200
+    db.refresh(user)
+    assert user.email == new_email
+    assert user.email_verified is True
+    # the session from before the change is signed out
+    r = client.post(f"{settings.API_V1_STR}/login/test-token", headers=headers)
+    assert r.status_code == 401
+    # the link is single-use
+    r = client.post(f"{settings.API_V1_STR}/users/confirm-email", json={"token": token})
+    assert r.status_code == 400
+
+
+def test_update_user_me_email_rejected_when_emails_disabled(
+    client: TestClient, db: Session
+) -> None:
+    user, _, headers = _make_user_with_headers(client, db)
+    old_email = user.email
+    with patch("app.core.config.settings.SMTP_HOST", None):
+        r = client.patch(
+            f"{settings.API_V1_STR}/users/me",
+            headers=headers,
+            json={"email": random_email()},
+        )
+    assert r.status_code == 400
+    db.refresh(user)
+    assert user.email == old_email
+
+
+def test_confirm_email_rejects_address_taken_since_the_request(
+    client: TestClient, db: Session
+) -> None:
+    user, _, _ = _make_user_with_headers(client, db)
+    old_email = user.email
+    new_email = random_email()
+    token = crud.create_email_change_token(session=db, user=user, new_email=new_email)
+    crud.create_user(
+        session=db,
+        user_create=UserCreate(email=new_email, password=random_lower_string()),
+    )
+
+    r = client.post(f"{settings.API_V1_STR}/users/confirm-email", json={"token": token})
+    assert r.status_code == 409
+    db.refresh(user)
+    assert user.email == old_email
+
+
+def test_update_password_me_revokes_existing_sessions(
+    client: TestClient, db: Session
+) -> None:
+    user, password, headers = _make_user_with_headers(client, db)
     new_password = random_lower_string()
-    data = {
-        "current_password": settings.FIRST_SUPERUSER_PASSWORD,
-        "new_password": new_password,
-    }
     r = client.patch(
         f"{settings.API_V1_STR}/users/me/password",
-        headers=superuser_token_headers,
-        json=data,
+        headers=headers,
+        json={"current_password": password, "new_password": new_password},
     )
     assert r.status_code == 200
-    updated_user = r.json()
-    assert updated_user["message"] == "Password updated successfully"
-
-    user_query = select(User).where(User.email == settings.FIRST_SUPERUSER)
-    user_db = db.exec(user_query).first()
-    assert user_db
-    assert user_db.email == settings.FIRST_SUPERUSER
-    verified, _ = verify_password(new_password, user_db.hashed_password)
+    assert r.json()["message"] == "Password updated successfully"
+    db.refresh(user)
+    verified, _ = verify_password(new_password, user.hashed_password)
     assert verified
 
-    # Revert to the old password to keep consistency in test
-    old_data = {
-        "current_password": new_password,
-        "new_password": settings.FIRST_SUPERUSER_PASSWORD,
-    }
-    r = client.patch(
-        f"{settings.API_V1_STR}/users/me/password",
-        headers=superuser_token_headers,
-        json=old_data,
+    # the token used for the change is dead, a fresh login works
+    r = client.post(f"{settings.API_V1_STR}/login/test-token", headers=headers)
+    assert r.status_code == 401
+    new_headers = user_authentication_headers(
+        client=client, email=user.email, password=new_password
     )
-    db.refresh(user_db)
-
+    r = client.post(f"{settings.API_V1_STR}/login/test-token", headers=new_headers)
     assert r.status_code == 200
-    verified, _ = verify_password(
-        settings.FIRST_SUPERUSER_PASSWORD, user_db.hashed_password
-    )
-    assert verified
 
 
 def test_update_password_me_incorrect_password(
@@ -428,13 +483,15 @@ def test_update_user_me_email_exists(
     user = crud.create_user(session=db, user_create=user_in)
 
     data = {"email": user.email}
-    r = client.patch(
-        f"{settings.API_V1_STR}/users/me",
-        headers=normal_user_token_headers,
-        json=data,
-    )
+    with _email_enabled(), patch("app.api.routes.users.send_email") as send:
+        r = client.patch(
+            f"{settings.API_V1_STR}/users/me",
+            headers=normal_user_token_headers,
+            json=data,
+        )
     assert r.status_code == 409
     assert r.json()["detail"] == "User with this email already exists"
+    send.assert_not_called()
 
 
 def test_update_password_me_same_password_error(

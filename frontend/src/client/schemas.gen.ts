@@ -731,6 +731,18 @@ export const DatabaseVersionPublicSchema = {
     title: 'DatabaseVersionPublic'
 } as const;
 
+export const EmailChangeConfirmSchema = {
+    properties: {
+        token: {
+            type: 'string',
+            title: 'Token'
+        }
+    },
+    type: 'object',
+    required: ['token'],
+    title: 'EmailChangeConfirm'
+} as const;
+
 export const FileDetailPublicSchema = {
     properties: {
         name: {
@@ -1304,6 +1316,8 @@ export const NewPasswordSchema = {
         },
         new_password: {
             type: 'string',
+            maxLength: 40,
+            minLength: 8,
             title: 'New Password'
         }
     },

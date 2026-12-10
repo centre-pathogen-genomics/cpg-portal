@@ -32,6 +32,9 @@ const UserInformation = () => {
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
   const [editMode, setEditMode] = useState(false)
+  // An email change only applies once the link sent to the new address is
+  // followed, so the form keeps showing the current address until then.
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null)
   const { user: currentUser } = useAuth()
 
   const form = useForm<FormData>({
@@ -49,11 +52,27 @@ const UserInformation = () => {
   }
 
   const mutation = useMutation({
-    mutationFn: (data: UserUpdateMe) =>
-      UsersService.updateUserMe({ body: data, throwOnError: true }),
-    onSuccess: () => {
-      showSuccessToast("User updated successfully")
-      toggleEditMode()
+    mutationFn: async (data: UserUpdateMe) => {
+      const response = await UsersService.updateUserMe({
+        body: data,
+        throwOnError: true,
+      })
+      return response.data
+    },
+    onSuccess: (user, data) => {
+      if (data.email) {
+        setPendingEmail(data.email)
+        showSuccessToast(
+          `Check your inbox at ${data.email} to confirm your new email address.`,
+        )
+      } else {
+        showSuccessToast("User updated successfully")
+      }
+      form.reset({
+        full_name: user.full_name ?? undefined,
+        email: user.email,
+      })
+      setEditMode(false)
     },
     onError: (error) => handleError(error, showErrorToast),
     onSettled: () => {
@@ -132,6 +151,11 @@ const UserInformation = () => {
                 <FormItem>
                   <FormLabel>Email</FormLabel>
                   <p className="py-2 truncate max-w-sm">{field.value}</p>
+                  {pendingEmail && (
+                    <p className="text-sm text-muted-foreground">
+                      Check your inbox at {pendingEmail} to confirm the change.
+                    </p>
+                  )}
                 </FormItem>
               )
             }

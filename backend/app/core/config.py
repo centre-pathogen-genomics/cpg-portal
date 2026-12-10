@@ -135,6 +135,8 @@ class Settings(BaseSettings):
     # bucket). Mass signup means "many distinct emails", so only a global
     # cap constrains it: per-account would count only doomed re-submissions.
     RATE_LIMIT_SIGNUP: str = "60/hour"
+    # Confirmation emails one account may trigger by changing its own email.
+    RATE_LIMIT_EMAIL_CHANGE: str = "5/hour"
 
     @computed_field  # type: ignore[prop-decorator]
     @property

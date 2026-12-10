@@ -96,7 +96,11 @@ def revoke_user_access(*, session: Session, user: User) -> None:
 
 
 def create_auth_token(
-    *, session: Session, user: User, purpose: AuthTokenPurpose
+    *,
+    session: Session,
+    user: User,
+    purpose: AuthTokenPurpose,
+    new_email: str | None = None,
 ) -> str:
     """
     Create a random single-use token for `user` and return it (to be emailed).
@@ -116,10 +120,54 @@ def create_auth_token(
             purpose=purpose.value,
             token_hash=_hash_auth_token(token),
             expires_at=now + timedelta(hours=settings.EMAIL_RESET_TOKEN_EXPIRE_HOURS),
+            new_email=new_email,
         )
     )
     session.commit()
     return token
+
+
+def create_email_change_token(*, session: Session, user: User, new_email: str) -> str:
+    """
+    Create the token confirming `new_email` for `user`. Only the latest request
+    stays pending: links for earlier addresses stop working.
+    """
+    session.exec(
+        delete(AuthToken).where(
+            col(AuthToken.user_id) == user.id,
+            col(AuthToken.purpose) == AuthTokenPurpose.CHANGE_EMAIL.value,
+        )
+    )
+    return create_auth_token(
+        session=session,
+        user=user,
+        purpose=AuthTokenPurpose.CHANGE_EMAIL,
+        new_email=new_email,
+    )
+
+
+def _consume_auth_token(
+    *, session: Session, token: str, purpose: AuthTokenPurpose
+) -> tuple[User, str | None] | None:
+    row = session.exec(
+        delete(AuthToken)
+        .where(
+            col(AuthToken.token_hash) == _hash_auth_token(token),
+            col(AuthToken.purpose) == purpose.value,
+        )
+        .returning(
+            col(AuthToken.user_id),
+            col(AuthToken.expires_at),
+            col(AuthToken.new_email),
+        )
+    ).first()
+    if row is None:
+        return None
+    user_id, expires_at, new_email = row
+    if expires_at < _utcnow_naive():
+        return None
+    user = session.get(User, user_id)
+    return None if user is None else (user, new_email)
 
 
 def consume_auth_token(
@@ -131,20 +179,23 @@ def consume_auth_token(
     nothing. Does not commit: the caller commits after applying the change, so a
     failure after this point leaves the token unspent.
     """
-    row = session.exec(
-        delete(AuthToken)
-        .where(
-            col(AuthToken.token_hash) == _hash_auth_token(token),
-            col(AuthToken.purpose) == purpose.value,
-        )
-        .returning(col(AuthToken.user_id), col(AuthToken.expires_at))
-    ).first()
-    if row is None:
+    consumed = _consume_auth_token(session=session, token=token, purpose=purpose)
+    return None if consumed is None else consumed[0]
+
+
+def consume_email_change_token(
+    *, session: Session, token: str
+) -> tuple[User, str] | None:
+    """
+    Like consume_auth_token for a CHANGE_EMAIL token, also returning the
+    address it confirms. Does not commit.
+    """
+    consumed = _consume_auth_token(
+        session=session, token=token, purpose=AuthTokenPurpose.CHANGE_EMAIL
+    )
+    if consumed is None or consumed[1] is None:
         return None
-    user_id, expires_at = row
-    if expires_at < _utcnow_naive():
-        return None
-    return session.get(User, user_id)
+    return consumed[0], consumed[1]
 
 
 def get_user_by_email(*, session: Session, email: str) -> User | None:

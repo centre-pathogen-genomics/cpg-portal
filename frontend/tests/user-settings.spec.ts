@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { firstSuperuser, firstSuperuserPassword } from "./config.ts"
+import { findLastEmail } from "./utils/mailcatcher"
 import { createUser } from "./utils/privateApi.ts"
 import { randomEmail, randomPassword } from "./utils/random"
 import { logInUser, logOutUser } from "./utils/user"
@@ -65,7 +66,7 @@ test.describe("Edit user profile", () => {
 test.describe("Edit user email", () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
-  test("Edit user email with a valid email", async ({ page }) => {
+  test("Edit user email with a valid email", async ({ page, request }) => {
     const email = randomEmail()
     const password = randomPassword()
     const updatedEmail = randomEmail()
@@ -79,10 +80,33 @@ test.describe("Edit user email", () => {
     await page.getByLabel("Email").fill(updatedEmail)
     await page.getByRole("button", { name: "Save" }).click()
 
-    await expect(page.getByText("User updated successfully")).toBeVisible()
+    // The new address applies only once it is confirmed.
     await expect(
-      page.locator("form").getByText(updatedEmail, { exact: true }),
+      page.getByText(`Check your inbox at ${updatedEmail}`).first(),
     ).toBeVisible()
+    await expect(
+      page.locator("form").getByText(email, { exact: true }),
+    ).toBeVisible()
+
+    const emailData = await findLastEmail({
+      request,
+      filter: (e) => e.recipients.includes(`<${updatedEmail}>`),
+      timeout: 5000,
+    })
+    await page.goto(
+      `${process.env.MAILCATCHER_HOST}/messages/${emailData.id}.html`,
+    )
+    let url = await page.getAttribute(
+      'a[href*="/confirm-email?token="]',
+      "href",
+    )
+    url = url!.replace("http://localhost/", "http://localhost:5173/")
+    await page.goto(url)
+
+    await expect(
+      page.getByText("Your email address has been changed."),
+    ).toBeVisible()
+    await logInUser(page, updatedEmail, password)
   })
 })
 
