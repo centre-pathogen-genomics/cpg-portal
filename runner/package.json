@@ -8,7 +8,7 @@
     "dev": "bash scripts/dev.sh",
     "build": "bun run build:renderer && bun run build:main",
     "build:renderer": "vite build --config renderer/vite.config.ts",
-    "build:main": "bun build ./electron/main.ts ./electron/preload.ts --outdir dist/electron --target node --format cjs --external electron",
+    "build:main": "bun build ./electron/main.ts ./electron/preload.ts --outdir dist/electron --target node --format cjs --external electron --env='CPG_RUNNER_DEFAULT_*'",
     "package": "bun run build && electron-builder --config electron-builder.yml",
     "dev:renderer": "vite --config renderer/vite.config.ts"
   },

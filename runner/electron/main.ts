@@ -129,9 +129,15 @@ function preloadPath(): string {
 }
 
 // Where the app's own portal lives, e.g. to send the user to the tool list on
-// a first run. Passed in by the dev script or the environment; a portal the
-// user chose in Settings replaces it, and is remembered across launches.
-let portalUrl = (process.env.CPG_RUNNER_PORTAL_URL || "").replace(/\/+$/, "")
+// a first run. Passed in by the dev script or the environment, else the portal
+// this build ships with (CPG_RUNNER_DEFAULT_PORTAL_URL, inlined by `bun build`
+// at build time); a portal the user chose in Settings replaces it, and is
+// remembered across launches.
+let portalUrl = (
+  process.env.CPG_RUNNER_PORTAL_URL ||
+  process.env.CPG_RUNNER_DEFAULT_PORTAL_URL ||
+  ""
+).replace(/\/+$/, "")
 
 // The user's choices — a portal and a theme — under the app's own data
 // directory, so the native shell can read them before the window exists.

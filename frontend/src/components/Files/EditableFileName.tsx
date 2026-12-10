@@ -5,9 +5,10 @@ import useCustomToast from "../../hooks/useCustomToast"
 
 interface EditableFileNameProps {
   file: any
+  editable?: boolean
 }
 
-const EditableFileName = ({ file }: EditableFileNameProps) => {
+const EditableFileName = ({ file, editable = true }: EditableFileNameProps) => {
   const queryClient = useQueryClient()
   const showToast = useCustomToast()
   const [displayName, setDisplayName] = useState(file.name)

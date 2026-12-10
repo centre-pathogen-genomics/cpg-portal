@@ -60,6 +60,11 @@ jobs:
         run: bash runner/sidecar/build-sidecar.sh --target ${{ matrix.platform }}
       - name: Build renderer and main process
         working-directory: runner
+        env:
+          # Inlined into the main process: the portal a packaged app talks to
+          # until the user picks another in Settings. Without it the app falls
+          # back to localhost.
+          CPG_RUNNER_DEFAULT_PORTAL_URL: https://portal.cpg.unimelb.edu.au
         run: bun run build
       - name: Package macOS app
         if: startsWith(matrix.platform, 'mac-')

@@ -129,5 +129,11 @@ bash runner/scripts/check-release-version.sh runner-1.0.3   # release tag must e
 bash runner/runtime/build.sh                   # Docker runtime images
 ```
 
+A packaged app talks to the portal named by `CPG_RUNNER_DEFAULT_PORTAL_URL` at
+build time (`bun run build:main` inlines it; the release workflow sets
+`https://portal.cpg.unimelb.edu.au`). Unset, a local build falls back to
+`http://localhost:8000`; `CPG_RUNNER_PORTAL_URL` at launch and a portal chosen
+in Settings both override it.
+
 `deployment.md` in the repository root covers the release artifacts, signing
 secrets and the endpoints that serve them.
