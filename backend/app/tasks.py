@@ -517,6 +517,10 @@ async def run_tool(
             # Write any required setup files.
             if not write_setup_files(session, run, dirs.work):
                 return False
+            if settings.SANDBOX_ENABLED:
+                # The command runs as the sandbox user, not as root.
+                sandbox.give_to_sandbox(dirs.work)
+                sandbox.give_to_sandbox(dirs.tmp)
 
             # Set up the conda environment if necessary.
             conda_prefix = tool_conda_prefix(run)

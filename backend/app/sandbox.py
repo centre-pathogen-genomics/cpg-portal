@@ -13,9 +13,11 @@ run legitimately needs:
 
 The container root filesystem is read-only, ``--containall`` gives it private
 mount/PID/IPC/UTS namespaces with a minimal ``/dev`` and a cleaned environment,
-and ``--no-privs`` drops all capabilities from the container process. The
-rest of the worker - its filesystem, ``/storage``, its environment with database
-credentials, other tools' environments - is not visible from inside either way.
+``--no-privs`` drops all capabilities from the container process, and the
+command runs as an unprivileged user (``SANDBOX_UID``) instead of the worker's
+root. The rest of the worker - its filesystem, ``/storage``, its environment
+with database credentials, other tools' environments - is not visible from
+inside either way.
 
 What the container can reach on the network is set by ``network``:
 
@@ -32,6 +34,7 @@ What the container can reach on the network is set by ``network``:
     reach. Only useful for debugging a tool.
 """
 
+import os
 import shlex
 import shutil
 from collections.abc import Mapping, Sequence
@@ -56,6 +59,15 @@ NETWORK_READY_FILE = "/run/sandbox-network-ready"
 
 # Same for the cgroup delegation that lets apptainer limit a run to its CPUs.
 CGROUPS_READY_FILE = "/run/sandbox-cgroups-ready"
+
+# Tool code runs as this user and group ("nobody" in the sandbox image), never
+# as the worker's root. The worker is privileged, so a root process in the
+# container keeps write access to uid-gated kernel files such as
+# /proc/sys/kernel/core_pattern even with every capability dropped, which is a
+# way out to the host. Anything a sandboxed command writes to has to belong to
+# this user, see `give_to_sandbox`.
+SANDBOX_UID = 65534
+SANDBOX_GID = 65534
 
 
 class SandboxError(Exception):
@@ -116,6 +128,87 @@ def check_sandbox_network(network: str) -> None:
         )
 
 
+def give_to_sandbox(path: Path) -> None:
+    """Make ``path`` and everything below it writable by the sandbox user.
+
+    Symlinks are not followed, so a link the tree contains cannot hand a file
+    elsewhere on the worker to the sandbox.
+    """
+    os.lchown(path, SANDBOX_UID, SANDBOX_GID)
+    for root, dirs, files in os.walk(path):
+        for name in (*dirs, *files):
+            os.lchown(os.path.join(root, name), SANDBOX_UID, SANDBOX_GID)
+
+
+def unshare_hardlinks(path: Path) -> None:
+    """Replace every hard-linked regular file below ``path`` with its own copy.
+
+    Conda hard links environment files to its shared package cache, so the
+    same inode belongs to every environment that installed the package. Before
+    a sandboxed command may write to one environment, its files must stop being
+    the files of the others.
+    """
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            file_path = Path(root) / name
+            if not file_path.is_symlink() and file_path.lstat().st_nlink > 1:
+                copy = file_path.with_name(f".{name}.unshare")
+                shutil.copy2(file_path, copy, follow_symlinks=False)
+                os.replace(copy, file_path)
+
+
+def exec_env(values: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Environment of the ``apptainer exec`` process.
+
+    Only what apptainer itself needs from the worker, nothing of its secrets.
+    ``values`` reach the command inside the container through apptainer's
+    ``APPTAINERENV_`` prefix, which ``--containall`` keeps. They are not on the
+    command line, so secrets among them do not show up in the process list.
+    """
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        "LANG": "C.UTF-8",
+    }
+    if "HOME" in os.environ:
+        env["HOME"] = os.environ["HOME"]
+    for name, value in (values or {}).items():
+        env[f"APPTAINERENV_{name}"] = value
+    return env
+
+
+def _exec_args(*, cpus: int | None, network: str, dns: str) -> list[str]:
+    if network not in NETWORK_MODES:
+        raise SandboxError(
+            f"Unknown sandbox network mode '{network}', expected one of "
+            f"{', '.join(NETWORK_MODES)}"
+        )
+    argv = [
+        APPTAINER_BIN,
+        "exec",
+        "--containall",
+        "--no-privs",
+        # The second gid sets the supplementary groups: without it the process
+        # keeps root's group 0.
+        "--security",
+        f"uid:{SANDBOX_UID},gid:{SANDBOX_GID}:{SANDBOX_GID}",
+    ]
+    if cpus is not None:
+        # The run only gets the CPUs it reserved, the scheduler hands the rest
+        # to other runs.
+        argv += ["--cpus", str(cpus)]
+    if network == "none":
+        argv += ["--net", f"--network={LOOPBACK_NETWORK}"]
+    elif network == "internet":
+        argv += ["--net", f"--network={INTERNET_NETWORK}", "--dns", dns]
+    return argv
+
+
+def _shell(command: str) -> list[str]:
+    # The sandbox user's home is not writable; tools that keep caches or
+    # config under $HOME get the scratch directory instead.
+    return ["/bin/bash", "-c", f"export HOME={CONTAINER_TMP_DIR}; {command}"]
+
+
 def sandbox_exec_command(
     *,
     image: str,
@@ -131,26 +224,12 @@ def sandbox_exec_command(
     dns: str,
     command: str,
 ) -> list[str]:
-    """Build the ``apptainer exec`` argv for a single run."""
-    if network not in NETWORK_MODES:
-        raise SandboxError(
-            f"Unknown sandbox network mode '{network}', expected one of "
-            f"{', '.join(NETWORK_MODES)}"
-        )
-    argv = [
-        APPTAINER_BIN,
-        "exec",
-        "--containall",
-        "--no-privs",
-        # The run only gets the CPUs it reserved, the scheduler hands the rest
-        # to other runs.
-        "--cpus",
-        str(cpus),
-    ]
-    if network == "none":
-        argv += ["--net", f"--network={LOOPBACK_NETWORK}"]
-    elif network == "internet":
-        argv += ["--net", f"--network={INTERNET_NETWORK}", "--dns", dns]
+    """Build the ``apptainer exec`` argv for a single run.
+
+    ``work_dir`` and ``tmp_dir`` must belong to the sandbox user, see
+    `give_to_sandbox`.
+    """
+    argv = _exec_args(cpus=cpus, network=network, dns=dns)
     argv += [
         "--pwd",
         CONTAINER_WORK_DIR,
@@ -171,5 +250,5 @@ def sandbox_exec_command(
     for host_path, container_path in data_mounts:
         # A selected artifact is mounted at the stable path the command sees.
         argv += ["--bind", f"{host_path}:{container_path}:ro"]
-    argv += [image, "/bin/bash", "-c", command]
+    argv += [image, *_shell(command)]
     return argv

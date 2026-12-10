@@ -90,9 +90,11 @@ def test_sandbox_exec_command_only_mounts_the_run(tmp_path: Path) -> None:
     )
 
     assert argv[:2] == ["apptainer", "exec"]
-    # The container process is isolated and runs without capabilities.
+    # The container process is isolated, runs without capabilities and as the
+    # unprivileged sandbox user, never as the worker's root.
     assert "--containall" in argv
     assert "--no-privs" in argv
+    assert argv[argv.index("--security") + 1] == "uid:65534,gid:65534:65534"
     # ... with a network namespace of its own, so it cannot reach the worker's
     # services (database, redis, nats) or the internet.
     assert argv[argv.index("--net") + 1] == f"--network={sandbox.LOOPBACK_NETWORK}"
@@ -113,7 +115,7 @@ def test_sandbox_exec_command_only_mounts_the_run(tmp_path: Path) -> None:
         "/apptainer/runtime.sif",
         "/bin/bash",
         "-c",
-        "samtools view sample.bam",
+        "export HOME=/tmp; samtools view sample.bam",
     ]
 
 
@@ -267,7 +269,7 @@ def test_build_run_argv_uses_a_sandbox(monkeypatch, tmp_path: Path) -> None:
     )
 
     assert argv[0] == "apptainer"
-    assert argv[-1] == "set -euo pipefail; echo hello"
+    assert argv[-1] == "export HOME=/tmp; set -euo pipefail; echo hello"
     assert argv[argv.index("--net") + 1] == f"--network={sandbox.LOOPBACK_NETWORK}"
 
 

@@ -304,7 +304,8 @@ This requires:
   container, and inside Docker there is no way around it - a user namespace
   nested in the worker's cannot mount `/proc`, which Apptainer needs, even with
   seccomp and AppArmor relaxed, `/dev/fuse` given and `newuidmap` available. The
-  container it creates runs without privileges, with a read-only root filesystem,
+  container it creates runs without privileges, as the unprivileged user
+  `nobody` (uid 65534) rather than root, with a read-only root filesystem,
   private namespaces and a cleaned environment, so tool code never runs with
   those privileges: the worker itself is the only process that has them. The
   `sandbox-image` service needs them too, because building the image does.
