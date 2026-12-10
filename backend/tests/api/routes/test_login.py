@@ -108,6 +108,24 @@ def test_reset_password(client: TestClient, db: Session) -> None:
     assert verified
 
 
+def test_reset_password_rejects_short_password(client: TestClient, db: Session) -> None:
+    password = random_lower_string()
+    user = create_user(
+        session=db, user_create=UserCreate(email=random_email(), password=password)
+    )
+    token = create_auth_token(session=db, user=user, purpose=AuthTokenPurpose.RESET)
+
+    r = client.post(
+        f"{settings.API_V1_STR}/reset-password/",
+        json={"new_password": "short", "token": token},
+    )
+
+    assert r.status_code == 422
+    db.refresh(user)
+    verified, _ = verify_password(password, user.hashed_password)
+    assert verified
+
+
 def test_reset_password_invalid_token(
     client: TestClient, superuser_token_headers: dict[str, str]
 ) -> None:
