@@ -1,15 +1,11 @@
 import { useEffect, useState } from "react"
+import { parseTimestamp } from "../../utils"
 
 interface RunRuntimeProps {
   finished_at: string | null
   started_at: string | null
   status: string
 }
-
-// The portal stores naive UTC (`2026-01-01T10:00:00`), the desktop sidecar
-// stores a zoned ISO string. Both have to read as the same instant.
-const parseTimestamp = (value: string): Date =>
-  new Date(/(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`)
 
 // Component that displays the runtime of a run, handling UTC time
 const RunRuntime = ({ started_at, finished_at, status }: RunRuntimeProps) => {

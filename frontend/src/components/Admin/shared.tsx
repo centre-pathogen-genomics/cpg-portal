@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { parseTimestamp } from "@/utils"
 
 export function MetricCard({
   title,
@@ -127,8 +128,10 @@ export const quickDateFilters: Array<{
 
 export function buildStatsQuery(startDate: string, endDate: string) {
   const query: { start?: string; end?: string } = {}
-  if (startDate) query.start = startDate
-  if (endDate) query.end = endDate
+  // `datetime-local` inputs carry the browser's wall clock; the API compares
+  // against naive-UTC columns, so send the same instant without an offset.
+  if (startDate) query.start = new Date(startDate).toISOString().slice(0, 19)
+  if (endDate) query.end = new Date(endDate).toISOString().slice(0, 19)
   return Object.keys(query).length ? query : undefined
 }
 
@@ -143,5 +146,5 @@ export function formatDateTimeLocal(date: Date) {
 
 export function formatDateTime(value?: string | null) {
   if (!value) return "N/A"
-  return new Date(value).toLocaleString()
+  return parseTimestamp(value).toLocaleString()
 }

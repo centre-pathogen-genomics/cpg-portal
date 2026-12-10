@@ -31,9 +31,15 @@ export const namePattern = {
   message: "Invalid name",
 }
 
+// The portal stores naive UTC (`2026-01-01T10:00:00`), the desktop sidecar a
+// zoned ISO string. `new Date` would read the naive form as wall clock time in
+// the browser zone, so pin it to UTC; both forms then resolve to one instant.
+export const parseTimestamp = (value: string): Date =>
+  new Date(/(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`)
+
 export const humanReadableDate = (date: string) => {
-  // 7 Sept 2021
-  return new Date(date).toLocaleDateString("en-GB", {
+  // 7 Sept 2021, in the browser's time zone
+  return parseTimestamp(date).toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -41,18 +47,20 @@ export const humanReadableDate = (date: string) => {
 }
 
 export const humanReadableDateTime = (date: string | undefined) => {
-  // 7 Sept 2021, 12:00:00
+  // 7 Sept 2021, 12:00:00 GMT+11, in the browser's time zone
   if (!date) {
     return ""
   }
-  return `${new Date(date).toLocaleDateString("en-GB", {
+  const timestamp = parseTimestamp(date)
+  return `${timestamp.toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",
-  })}, ${new Date(date).toLocaleTimeString("en-GB", {
+  })}, ${timestamp.toLocaleTimeString("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
+    timeZoneName: "short",
   })}`
 }
 

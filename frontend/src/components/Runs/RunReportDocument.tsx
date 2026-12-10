@@ -7,7 +7,7 @@ import type {
   RunPublic,
   RunStatus,
 } from "../../client"
-import { humanReadableDateTime } from "../../utils"
+import { humanReadableDateTime, parseTimestamp } from "../../utils"
 import Markdown from "../Common/Markdown"
 import FileRenderer, {
   canRenderFile,
@@ -23,11 +23,6 @@ import RunTimeline from "./RunTimeline"
 import StatusBadge from "./StatusBadge"
 
 type PortableFile = FilePublic | FilePublicChild
-
-// Naive-UTC storage and zoned ISO strings both have to read as one instant,
-// exactly as the run page's own runtime does.
-const parseTimestamp = (value: string): Date =>
-  new Date(/(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`)
 
 function runtimeLabel(run: RunPublic): string {
   if (!run.started_at) return "…"
