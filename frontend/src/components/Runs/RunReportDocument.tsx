@@ -305,6 +305,13 @@ function RunReportDocument({
             {runHref}
           </a>
         </p>
+        {!run.shared && (
+          // The owner can always open it; anyone this report is passed to
+          // cannot until the run is shared.
+          <p className="mt-1 text-muted-foreground text-sm">
+            This run is not shared, so this link opens for the run's owner only.
+          </p>
+        )}
       </header>
 
       <ReportMetadata run={run} origin={origin} />

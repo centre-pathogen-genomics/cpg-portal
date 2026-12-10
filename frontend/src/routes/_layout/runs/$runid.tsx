@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { RunPublic } from "../../../client"
 import { readRunOptions } from "../../../client/@tanstack/react-query.gen"
 import AISummaryButton from "../../../components/AI/AISummary"
+import AccessError from "../../../components/Common/AccessError"
 import ReactMarkdown from "../../../components/Common/Markdown"
 import DownloadAllFilesButton from "../../../components/Files/DownloadAllFilesButton"
 import FileRenderer, {
@@ -245,9 +246,7 @@ function Run() {
     <div className="w-full">
       <ErrorBoundary
         fallbackRender={({ error }) => (
-          <div>
-            Error: {error instanceof Error ? error.message : String(error)}
-          </div>
+          <AccessError error={error} backTo="/runs" backLabel="My Runs" />
         )}
       >
         <RunDetail />

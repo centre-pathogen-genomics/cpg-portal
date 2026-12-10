@@ -5,12 +5,12 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query"
 import { createRouter, RouterProvider } from "@tanstack/react-router"
-import { AxiosError } from "axios"
 import { StrictMode } from "react"
 import ReactDOM from "react-dom/client"
 import { client } from "./client/client.gen"
 import { ThemeProvider } from "./components/theme-provider"
 import { Toaster } from "./components/ui/sonner"
+import { getApiStatus } from "./lib/apiError"
 import "./index.css"
 import { UploadProvider } from "./context/UploadContext"
 import { routeTree } from "./routeTree.gen"
@@ -19,9 +19,6 @@ client.setConfig({
   baseURL: import.meta.env.VITE_API_URL,
   auth: () => localStorage.getItem("access_token") ?? undefined,
 })
-
-const getApiStatus = (error: unknown) =>
-  error instanceof AxiosError ? (error.response?.status ?? error.status) : null
 
 const handleApiError = (error: unknown) => {
   const status = getApiStatus(error)
@@ -34,8 +31,10 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: (failureCount, error) => {
+        // A 4xx answer is the server's verdict, not a hiccup: repeating it
+        // only delays the error the page is about to show.
         const status = getApiStatus(error)
-        if (status && [401, 403].includes(status)) return false
+        if (status && status < 500) return false
         return failureCount < 3
       },
     },

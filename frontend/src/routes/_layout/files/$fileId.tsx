@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { humanReadableFileSize } from "@/lib/format"
 import type { FileDetailPublic } from "../../../client"
 import { readFileOptions } from "../../../client/@tanstack/react-query.gen"
+import AccessError from "../../../components/Common/AccessError"
 import DeleteFileButton from "../../../components/Files/DeleteFileButton"
 import DownloadAllFilesButton from "../../../components/Files/DownloadAllFilesButton"
 import DownloadFileButton from "../../../components/Files/DownloadFileButton"
@@ -230,9 +231,7 @@ function FileDetail() {
     <div className="w-full">
       <ErrorBoundary
         fallbackRender={({ error }) => (
-          <div className="text-destructive">
-            Error: {error instanceof Error ? error.message : String(error)}
-          </div>
+          <AccessError error={error} backTo="/files" backLabel="My Files" />
         )}
       >
         <FileDetailContent />
