@@ -12,14 +12,15 @@ from shlex import quote
 from types import SimpleNamespace
 from typing import Any, NoReturn
 
-from jinja2 import Environment as JinjaEnvironment
 from jinja2 import Undefined
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 # Visibility operators, as they appear in a tool's JSON. Kept as plain strings
 # so this module does not import the model enums; `str()` of those enums is the
 # same value.
 _TRUTHY_OPERATORS = {"truthy", "falsy", "is_set", "is_empty"}
 _LIST_OPERATORS = {"in", "not_in"}
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def sanitise_shell_input(input_string: str) -> str:
@@ -279,6 +280,45 @@ def _escaped_values(params: Mapping[str, Any]) -> dict[str, Any]:
     return escaped
 
 
+def setup_file_values(
+    tool_params: Sequence[Mapping[str, Any]], params: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The parameter values a setup file is rendered with.
+
+    Only the tool's declared parameters. A setup file is usually data such as
+    a sample sheet, so a string keeps its commas, spaces and slashes (a tool
+    may split a comma-separated list), but loses its control characters: a
+    newline or a tab in a value cannot add rows or columns to the file. Enum
+    values are kept as they are, they were checked against the tool's own
+    options.
+    """
+
+    def clean(value: Any) -> Any:
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        if isinstance(value, str):
+            return _CONTROL_CHARACTERS.sub("", value)
+        return value
+
+    values = {}
+    for param in tool_params:
+        name = param["name"]
+        if name in params:
+            value = params[name]
+            values[name] = value if _param_type(param) == "enum" else clean(value)
+    return values
+
+
+# Tool templates are written by tool authors and rendered on the API server and
+# the worker, outside the run sandbox. The sandboxed environment refuses
+# attribute access that leads out of the template (``__class__``,
+# ``__globals__``, ...), and the immutable one also refuses the methods that
+# change a list, dict or set in place. Filters, tests, loops, ``set`` and the
+# methods that read a value (``split``, ``replace``, ...) work as before.
+_TEMPLATES = ImmutableSandboxedEnvironment()
+_TEMPLATES.filters["flatten"] = flatten
+
+
 class DataNotSelected(Exception):
     """A command named a database the run did not select."""
 
@@ -379,8 +419,6 @@ def render_command(
     escaped["cpus"] = cpus
 
     selections = list(data or [])
-    env = JinjaEnvironment()
-    env.filters["flatten"] = flatten
 
     entries, by_name = _data_entries(selections, shell=True)
     escaped["databases"] = _StrictDataMap(by_name)
@@ -391,14 +429,14 @@ def render_command(
     )
 
     try:
-        return env.from_string(template).render(**escaped)
+        return _TEMPLATES.from_string(template).render(**escaped)
     except DataNotSelected as exc:
         raise ValueError(f"Database `{exc}` is not selected for this run") from exc
 
 
 def render_template(template: str, context: Mapping[str, Any]) -> str:
-    """Render a setup file's content with the run's plain parameter values."""
-    return JinjaEnvironment().from_string(template).render(**context)
+    """Render a setup file's content, see `setup_file_values` for its context."""
+    return _TEMPLATES.from_string(template).render(**context)
 
 
 def render_target_path(path: str, params: Mapping[str, Any]) -> str:
@@ -407,4 +445,4 @@ def render_target_path(path: str, params: Mapping[str, Any]) -> str:
     Escaping means user input cannot inject path parts.
     """
     escaped = _escaped_values(params)
-    return JinjaEnvironment().from_string(path).render(**escaped)
+    return _TEMPLATES.from_string(path).render(**escaped)

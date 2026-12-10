@@ -13,7 +13,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
-from jinja2 import Environment as JinjaEnvironment
 from sqlalchemy import text
 from sqlmodel import Session, select
 from taskiq import TaskiqDepends
@@ -41,7 +40,12 @@ from app.models import (
     ToolStatus,
 )
 from app.run_records import is_terminal, record_run
-from app.run_spec import escape, input_file_name
+from app.run_spec import (
+    input_file_name,
+    render_target_path,
+    render_template,
+    setup_file_values,
+)
 from app.scheduling import dispatch_pending_runs
 from app.tkq import broker
 from app.utils import generate_run_finished_email, send_email
@@ -323,25 +327,29 @@ def link_input_files(session, run, dirs: RunDirs) -> dict[str, Path] | None:
 
 def write_setup_files(session, run, work_dir):
     """Render and write setup files to the working directory."""
-    env = JinjaEnvironment()
-    if run.tool.setup_files:
-        for setup_file_data in run.tool.setup_files:
+    if not run.tool.setup_files:
+        return True
+    values = setup_file_values(run.tool.params or [], run.params or {})
+    for setup_file_data in run.tool.setup_files:
+        try:
             setup_file = SetupFile(**setup_file_data)
+            content = render_template(setup_file.content, values)
             file_path = work_dir / setup_file.name
-            if file_path.exists():
-                print(f"File '{file_path}' already exists")
-                update_run(
-                    session,
-                    run,
-                    RunStatus.failed,
-                    "Tool setup failed. Please contact an administrator.",
-                )
-                return False
-            with open(file_path, "w") as f:
-                template = env.from_string(setup_file.content)
-                content = template.render(**run.params)
+            # "x" refuses an existing name, including the links to the input
+            # files, which point at a path only the sandbox has and so look
+            # missing to `exists()`.
+            with open(file_path, "x") as f:
                 print(f"Writing content to {file_path}\n{content}")
                 f.write(content)
+        except Exception as e:
+            print(f"Writing setup file {setup_file_data.get('name')!r} failed: {e}")
+            update_run(
+                session,
+                run,
+                RunStatus.failed,
+                "Tool setup failed. Please contact an administrator.",
+            )
+            return False
     return True
 
 
@@ -474,7 +482,6 @@ def handle_return_code(session, run, returncode):
 
 def process_targets(session, run, work_dir):
     """Process target files: check their existence and save them."""
-    env = JinjaEnvironment()
     missing_targets = []
 
     if run.tool.targets:
@@ -484,9 +491,7 @@ def process_targets(session, run, work_dir):
 
             # Render the template path with the same escaped values the
             # command was rendered with, so user input can't inject path parts
-            template = env.from_string(target.path)
-            escaped_params = {k: escape(v) for k, v in (run.params or {}).items()}
-            rendered_path = template.render(**escaped_params)
+            rendered_path = render_target_path(target.path, run.params or {})
 
             # Get matching file paths, ignoring anything that resolves outside
             # the working directory (e.g. `..` segments, or the symlinks to the

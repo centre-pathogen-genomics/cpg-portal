@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Optional
 
-from pydantic import EmailStr
+from pydantic import EmailStr, field_validator
 from sqlalchemy import UniqueConstraint, event
 from sqlalchemy.dialects.postgresql import JSONB as JSON
 from sqlalchemy.orm import RelationshipProperty
@@ -441,6 +441,17 @@ class NewPassword(SQLModel):
 class SetupFile(SQLModel):
     name: str
     content: str
+
+    @field_validator("name")
+    @classmethod
+    def name_is_a_plain_file_name(cls, name: str) -> str:
+        """A setup file is written into the run's working directory, never
+        anywhere else, so its name cannot hold a directory part."""
+        if name in ("", ".", "..") or any(char in name for char in "/\\\x00"):
+            raise ValueError(
+                "Setup file names must be plain file names, without directories"
+            )
+        return name
 
 
 # This literal type is used in DB to prevent hardcoding file types in the DB
