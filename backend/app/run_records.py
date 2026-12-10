@@ -112,7 +112,7 @@ def record_run(session: Session, run: Run) -> RunRecord:
     record.params = dict(run.params or {})
     record.name = run.name
     record.tags = list(run.tags or [])
-    record.data = [item.model_dump() for item in (run.data or [])]
+    record.data = [dict(item) for item in (run.data or [])]
     record.param_files = dict(run.param_files or {})
     record.duration_seconds = (
         (run.finished_at - run.started_at).total_seconds()

@@ -1037,8 +1037,9 @@ class Run(RunBase, table=True):
     tags: list[str] | None = Field(default_factory=list, sa_column=Column(JSON))
     params: dict = Field(default_factory=dict, sa_column=Column(JSON))
     # The database artifacts this run mounted, so its command and provenance
-    # name the exact versions it used.
-    data: list[RunDataSelection] | None = Field(
+    # name the exact versions it used. Plain dicts in `RunDataSelection` shape:
+    # a JSON column holds no models.
+    data: list[dict[str, Any]] | None = Field(
         default_factory=list, sa_column=Column(JSON)
     )
     # The files each file parameter was given, keyed by parameter name, so the

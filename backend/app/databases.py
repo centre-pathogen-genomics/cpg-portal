@@ -590,20 +590,13 @@ def _requested_version(
     )
 
 
-def _selection_value(selection: Any, key: str) -> Any:
-    """JSON columns come back as dicts; a freshly built run holds models."""
-    if isinstance(selection, Mapping):
-        return selection.get(key)
-    return getattr(selection, key)
-
-
 def mounts_for_run(session: Session, run: Run) -> list[tuple[Path, str]]:
     """Host path and container path for each version the run selected."""
     mounts: list[tuple[Path, str]] = []
     for selection in run.data or []:
-        version_id = uuid.UUID(str(_selection_value(selection, "version_id")))
-        name = _selection_value(selection, "name")
-        version_label = _selection_value(selection, "version")
+        version_id = uuid.UUID(str(selection.get("version_id")))
+        name = selection.get("name")
+        version_label = selection.get("version")
         label = f"{name} v{version_label}" if version_label else str(name)
         version = session.get(DatabaseVersion, version_id)
         if version is None or not version.path:
@@ -615,5 +608,5 @@ def mounts_for_run(session: Session, run: Run) -> list[tuple[Path, str]]:
             raise DataNotInstalled(
                 f"Database `{label}` is no longer installed. Install it before running."
             )
-        mounts.append((path, str(_selection_value(selection, "path"))))
+        mounts.append((path, str(selection.get("path"))))
     return mounts

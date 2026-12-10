@@ -134,6 +134,37 @@ def test_a_finished_run_is_recorded_for_the_stats(db: Session) -> None:
     assert db.get(RunRecord, run.id) is not None
 
 
+def test_a_finished_run_with_databases_is_recorded(db: Session) -> None:
+    """The database versions a run mounted come back from the DB as dicts, and
+    the record keeps them for provenance."""
+    user = create_random_user(db)
+    tool = _create_tool(db)
+    selection = {
+        "name": "db",
+        "version_id": str(user.id),
+        "version": "1",
+        "path": "/data/db",
+        "content_sha256": None,
+    }
+    run = Run(
+        status=RunStatus.completed,
+        params={},
+        tool_id=tool.id,
+        owner_id=user.id,
+        data=[selection],
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+
+    record_run(db, run)
+    db.commit()
+
+    record = db.get(RunRecord, run.id)
+    assert record is not None
+    assert record.data == [selection]
+
+
 def test_user_and_tool_drilldowns_return_filtered_stats(
     db: Session,
 ) -> None:
