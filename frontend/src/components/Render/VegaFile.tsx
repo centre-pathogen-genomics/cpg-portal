@@ -1,7 +1,37 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { VegaEmbed, type VegaEmbedProps } from "react-vega"
+import type { EmbedOptions, VisualizationSpec } from "vega-embed"
 import { useTheme } from "@/components/theme-provider"
 import { type RenderableFile, useFileText } from "./fileSource"
+
+// Run outputs are untrusted (shared runs are visible to every user). "View
+// source"/"View compiled" write the spec unescaped into a same-origin window
+// and "Open in editor" posts it to `editorUrl`, so only image export is offered.
+const ACTIONS: EmbedOptions["actions"] = {
+  export: true,
+  source: false,
+  compiled: false,
+  editor: false,
+}
+
+/**
+ * Parse an untrusted spec, dropping `usermeta`: vega-embed deep-merges
+ * `usermeta.embedOptions` over the options passed in, which would let the spec
+ * re-enable the source/editor actions or set `sourceHeader`/`editorUrl`/`loader`.
+ */
+function parseUntrustedSpec(text: string): VisualizationSpec | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return null
+  }
+  const { usermeta: _usermeta, ...spec } = parsed as Record<string, unknown>
+  return spec as VisualizationSpec
+}
 
 interface VegaFileProps {
   file: RenderableFile
@@ -40,10 +70,9 @@ const VegaFile = ({
     }
   }, [])
 
-  let spec: object
-  try {
-    spec = JSON.parse(vega)
-  } catch {
+  // Memoised so the embed is not torn down and rebuilt on every render.
+  const spec = useMemo(() => parseUntrustedSpec(vega), [vega])
+  if (!spec) {
     return (
       <p className="italic text-gray-500">Could not parse Vega specification</p>
     )
@@ -82,7 +111,10 @@ const VegaFile = ({
         <VegaEmbed
           spec={spec}
           options={{
-            actions: true,
+            actions: ACTIONS,
+            // Evaluate spec expressions with vega-embed's bundled interpreter
+            // instead of compiling them to JavaScript via `Function`.
+            ast: true,
             padding: 10,
             width: width - leftNegativeMargin,
             height: height,
