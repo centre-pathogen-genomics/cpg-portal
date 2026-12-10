@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/sheet"
 import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
+import { hasPermission } from "@/lib/permissions"
 
 function getUsersQueryOptions() {
   // The table filters and searches in the browser, so it needs the whole user
@@ -68,6 +69,8 @@ function UsersTableContent({
   const { user: currentUser } = useAuth()
   const queryClient = useQueryClient()
   const showToast = useCustomToast()
+  const canStats = hasPermission(currentUser, "stats:read")
+  const canDelete = hasPermission(currentUser, "users:delete")
   const [search, setSearch] = useState("")
   const { status: initialStatus } = usersRoute.useSearch()
   const [statusFilter, setStatusFilter] = useState<UserStatusFilter>(
@@ -144,8 +147,9 @@ function UsersTableContent({
   const deleteVisibleUsers = () => {
     bulkDeleteMutation.mutate(deletableVisibleUsers)
   }
-  const tableColumns = useMemo<ColumnDef<UserTableData>[]>(
-    () => [
+  const tableColumns = useMemo<ColumnDef<UserTableData>[]>(() => {
+    if (!canStats) return columns
+    return [
       ...columns,
       {
         id: "stats",
@@ -163,9 +167,8 @@ function UsersTableContent({
           </Button>
         ),
       },
-    ],
-    [onSelectUser],
-  )
+    ]
+  }, [canStats, onSelectUser])
   return (
     <>
       <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -195,30 +198,32 @@ function UsersTableContent({
             <option value="unconfirmed">Email unconfirmed</option>
           </select>
         </div>
-        <div className="flex items-center gap-3 sm:justify-end">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label="User bulk actions"
-              >
-                <MoreVertical className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={deletableVisibleUsers.length === 0}
-                onSelect={() => setDeleteVisibleOpen(true)}
-              >
-                <Trash2 />
-                Delete Visible ({deletableVisibleUsers.length})
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+        {canDelete && (
+          <div className="flex items-center gap-3 sm:justify-end">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label="User bulk actions"
+                >
+                  <MoreVertical className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={deletableVisibleUsers.length === 0}
+                  onSelect={() => setDeleteVisibleOpen(true)}
+                >
+                  <Trash2 />
+                  Delete Visible ({deletableVisibleUsers.length})
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
       </div>
       <ConfirmationDialog
         open={deleteVisibleOpen}
@@ -253,7 +258,9 @@ function UsersTable({
 }
 
 export default function UsersPanel() {
+  const { user } = useAuth()
   const [selection, setSelection] = useState<DrilldownSelection | null>(null)
+  const canCreate = hasPermission(user, "users:create")
 
   return (
     <>
@@ -265,7 +272,7 @@ export default function UsersPanel() {
               Manage user accounts and permissions
             </p>
           </div>
-          <AddUser />
+          {canCreate && <AddUser />}
         </div>
         <UsersTable
           onSelectUser={(user) =>

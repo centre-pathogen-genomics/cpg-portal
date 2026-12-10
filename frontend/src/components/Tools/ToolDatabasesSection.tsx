@@ -64,9 +64,16 @@ import { handleError } from "@/utils"
 export default function ToolDatabasesSection({
   tool,
   canManage,
+  canDetach = canManage,
+  canReadDatabases = canManage,
+  canInstallVersion = canManage,
 }: {
   tool: ToolPublic
   canManage: boolean
+  canDetach?: boolean
+  canReadDatabases?: boolean
+  /** Installing one version hits the databases router: databases:update. */
+  canInstallVersion?: boolean
 }) {
   const queryClient = useQueryClient()
   const showToast = useCustomToast()
@@ -95,7 +102,7 @@ export default function ToolDatabasesSection({
   })
   const allDatabasesQuery = useQuery({
     ...readDatabasesOptions(),
-    enabled: attachOpen,
+    enabled: attachOpen && canReadDatabases,
   })
 
   const rows = databasesQuery.data ?? []
@@ -193,12 +200,12 @@ export default function ToolDatabasesSection({
           <code className="text-xs">{"{{ databases['name'].path }}"}</code> when
           several are. A run uses each database&apos;s newest installed version
           unless you pin one here.{" "}
-          <Link to="/admin" className="underline">
+          <Link to="/admin/operations" className="underline">
             Manage databases in Admin
           </Link>
           .
         </p>
-        {canManage && (
+        {canManage && canReadDatabases && (
           <div className="col-start-2 row-span-2 row-start-1 flex items-start gap-2 self-start justify-self-end">
             {missing.length > 0 && (
               <Button
@@ -232,7 +239,7 @@ export default function ToolDatabasesSection({
         ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No databases attached. Attach an existing database; create and
-            update them in Admin &gt; Databases.
+            update them in Admin &gt; Operations.
           </p>
         ) : (
           <div className="grid gap-3">
@@ -284,9 +291,9 @@ export default function ToolDatabasesSection({
                           : ""}
                       </p>
                     </div>
-                    {canManage && (
+                    {(canManage || canDetach) && (
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        {row.versions.length > 0 && (
+                        {canManage && row.versions.length > 0 && (
                           <Select
                             value={row.default_version_id ?? "latest"}
                             onValueChange={(value) =>
@@ -319,7 +326,8 @@ export default function ToolDatabasesSection({
                             </SelectContent>
                           </Select>
                         )}
-                        {!resolved &&
+                        {canInstallVersion &&
+                        !resolved &&
                         installable &&
                         !isBusyStatus(installable.status) ? (
                           <Button
@@ -333,14 +341,16 @@ export default function ToolDatabasesSection({
                             Install
                           </Button>
                         ) : null}
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setDetachTarget(row)}
-                        >
-                          Detach
-                        </Button>
+                        {canDetach && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setDetachTarget(row)}
+                          >
+                            Detach
+                          </Button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -390,7 +400,7 @@ export default function ToolDatabasesSection({
               </Select>
               {!allDatabasesQuery.isLoading && allDatabases.length === 0 && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  No databases yet; create one in Admin &gt; Databases.
+                  No databases yet; create one in Admin &gt; Operations.
                 </p>
               )}
             </div>

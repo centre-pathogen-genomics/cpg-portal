@@ -13,6 +13,8 @@ import {
 import { Input } from "@/components/ui/input"
 import type { ToolPublic } from "../../client"
 import { createToolVersionMutation } from "../../client/@tanstack/react-query.gen"
+import useAuth from "../../hooks/useAuth"
+import { hasPermission } from "../../lib/permissions"
 
 /** The API's `detail` message from a failed request, when it carried one. */
 function errorDetail(error: unknown): string | undefined {
@@ -33,6 +35,7 @@ function errorDetail(error: unknown): string | undefined {
 /** Ask for a version, create it as a disabled copy, then open it for editing. */
 export default function CreateVersionButton({ tool }: { tool: ToolPublic }) {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [open, setOpen] = useState(false)
   const [version, setVersion] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -42,8 +45,17 @@ export default function CreateVersionButton({ tool }: { tool: ToolPublic }) {
       setOpen(false)
       setVersion("")
       setError(null)
+      // Editing needs tools:update; a create-only role lands on the tool page.
+      if (hasPermission(user, "tools:update")) {
+        navigate({
+          to: "/tools/$name/edit",
+          params: { name: created.name },
+          search: { version: created.version ?? "" },
+        })
+        return
+      }
       navigate({
-        to: "/tools/$name/edit",
+        to: "/tools/$name",
         params: { name: created.name },
         search: { version: created.version ?? "" },
       })

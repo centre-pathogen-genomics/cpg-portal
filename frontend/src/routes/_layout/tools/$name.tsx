@@ -63,7 +63,9 @@ import FavouriteButton from "../../../components/Tools/FavouriteButton"
 import RunLocallyButton from "../../../components/Tools/RunLocallyButton"
 import RunToolForm from "../../../components/Tools/RunToolForm"
 import ToolVersionsAdmin from "../../../components/Tools/ToolVersionsAdmin"
+import useAuth from "../../../hooks/useAuth"
 import useCustomToast from "../../../hooks/useCustomToast"
+import { hasPermission } from "../../../lib/permissions"
 import {
   forgetVersion,
   getLastVersion,
@@ -157,9 +159,12 @@ function ToolToggle({
 function ToolDatabasesInstallControls({
   tool,
   rows,
+  canInstallVersion,
 }: {
   tool: ToolPublic
   rows: ToolDatabasePublic[]
+  /** Installing one version hits the databases router: databases:update. */
+  canInstallVersion: boolean
 }) {
   const queryClient = useQueryClient()
   const showToast = useCustomToast()
@@ -265,7 +270,8 @@ function ToolDatabasesInstallControls({
                   <UiBadge variant="secondary">required</UiBadge>
                 )}
               </div>
-              {installable &&
+              {canInstallVersion &&
+              installable &&
               !isBusyStatus(installable.status) &&
               installable.status !== "installed" ? (
                 <Button
@@ -687,6 +693,11 @@ export function Tool() {
   const { version } = Route.useSearch()
   const queryClient = useQueryClient()
   const currentUser = queryClient.getQueryData<UserPublic>(readUserMeQueryKey())
+  const { user: permissionUser } = useAuth()
+  const canEditTool = hasPermission(permissionUser, "tools:update")
+  const canCreateToolVersion = hasPermission(permissionUser, "tools:create")
+  const canViewToolStats = hasPermission(permissionUser, "stats:read")
+  const canAdminTool = canEditTool || canCreateToolVersion || canViewToolStats
   const { name } = Route.useParams()
   const { rerun: rerunRunId } = Route.useSearch()
   const {
@@ -828,7 +839,7 @@ export function Tool() {
           </div>
           {currentUser && (
             <div className="flex shrink-0 items-center gap-2">
-              {currentUser.is_superuser && (
+              {canEditTool && (
                 <Button variant="outline" asChild>
                   <RouterLink
                     to="/tools/$name/edit"
@@ -953,36 +964,50 @@ export function Tool() {
             })
           }
         />
-        {currentUser?.is_superuser && (
+        {canAdminTool && (
           <Accordion type="single" collapsible className="mt-8">
             <AccordionItem value="admin">
               <AccordionTrigger>Admin</AccordionTrigger>
               <AccordionContent>
                 <div className="mb-4 flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <InstallToolButton tool={tool} />
-                    <UpdateToolButton tool={tool} />
-                    <CreateVersionButton tool={tool} />
-                    <ToolVersionsAdmin tool={tool} />
+                    {canEditTool && <InstallToolButton tool={tool} />}
+                    {canEditTool && <UpdateToolButton tool={tool} />}
+                    {canCreateToolVersion && (
+                      <CreateVersionButton tool={tool} />
+                    )}
+                    {canEditTool && <ToolVersionsAdmin tool={tool} />}
                   </div>
-                  <div className="flex gap-4">
-                    <ToolToggle tool={tool} kind="summary" />
-                    <ToolToggle tool={tool} kind="tool" />
-                  </div>
+                  {canEditTool && (
+                    <div className="flex gap-4">
+                      <ToolToggle tool={tool} kind="summary" />
+                      <ToolToggle tool={tool} kind="tool" />
+                    </div>
+                  )}
                 </div>
-                <ToolDatabasesInstallControls
-                  tool={tool}
-                  rows={toolData ?? []}
-                />
-                <ToolAdminStats tool={tool} />
-                <h3 className="text-sm font-semibold">
-                  Installation Log ({tool.status})
-                </h3>
-                <CodeBlock
-                  code={tool.installation_log || "\n"}
-                  language="bash"
-                  lineNumbers
-                />
+                {canEditTool && (
+                  <ToolDatabasesInstallControls
+                    tool={tool}
+                    rows={toolData ?? []}
+                    canInstallVersion={hasPermission(
+                      permissionUser,
+                      "databases:update",
+                    )}
+                  />
+                )}
+                {canViewToolStats && <ToolAdminStats tool={tool} />}
+                {currentUser?.is_superuser && (
+                  <>
+                    <h3 className="text-sm font-semibold">
+                      Installation Log ({tool.status})
+                    </h3>
+                    <CodeBlock
+                      code={tool.installation_log || "\n"}
+                      language="bash"
+                      lineNumbers
+                    />
+                  </>
+                )}
               </AccordionContent>
             </AccordionItem>
           </Accordion>

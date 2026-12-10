@@ -1,31 +1,27 @@
 import { expect, test } from "@playwright/test"
 import { firstSuperuser, firstSuperuserPassword } from "./config.ts"
-import { createUser } from "./utils/privateApi"
+import { assignRole, createRole, createUser } from "./utils/privateApi"
 import { randomEmail, randomPassword } from "./utils/random"
 import { logInUser } from "./utils/user"
 
-test("Admin page is accessible and shows correct title", async ({ page }) => {
+test("Admin dashboard shows every section a superuser can open", async ({
+  page,
+}) => {
   await page.goto("/admin")
-  await expect(page.getByRole("heading", { name: "Users" })).toBeVisible()
+
   await expect(
-    page.getByText("Manage user accounts and permissions"),
+    page.getByRole("heading", { name: "Admin", exact: true }),
   ).toBeVisible()
+  for (const section of ["Overview", "Users", "Signup", "Operations"]) {
+    await expect(page.getByRole("link", { name: section })).toBeVisible()
+  }
+  await expect(page.getByText("Total Runs").first()).toBeVisible()
+  await expect(page.getByText("Run Queue", { exact: true })).toBeVisible()
 })
 
-test("Add User button is visible", async ({ page }) => {
-  await page.goto("/admin")
-  await expect(page.getByRole("button", { name: "Add User" })).toBeVisible()
-})
-
-test("Create Tool panel shows the create tool form", async ({ page }) => {
-  await page.goto("/admin")
-
-  await expect(page.getByRole("heading", { name: "Create Tool" })).toBeVisible()
-  await expect(page.getByRole("textbox", { name: "Name *" })).toBeVisible()
-  await expect(page.getByRole("textbox", { name: "Command *" })).toBeVisible()
-})
-
-test("Admin page shows date filters and queue controls", async ({ page }) => {
+test("Admin dashboard shows date filters and recent activity", async ({
+  page,
+}) => {
   await page.goto("/admin")
 
   await expect(page.getByLabel("Start")).toBeVisible()
@@ -35,19 +31,15 @@ test("Admin page shows date filters and queue controls", async ({ page }) => {
   await expect(page.getByRole("button", { name: "30 days" })).toBeVisible()
   await expect(page.getByRole("button", { name: "90 days" })).toBeVisible()
   await expect(page.getByRole("button", { name: "All" })).toBeVisible()
-  await expect(
-    page.getByRole("heading", { name: "Queue Controls" }),
-  ).toBeVisible()
-  await expect(
-    page.getByText(/Accepting|Draining|Paused|Loading/),
-  ).toBeVisible()
+  await expect(page.getByText("Recent Runs", { exact: true })).toBeVisible()
 })
 
 test("Admin users table has search and pagination controls", async ({
   page,
 }) => {
-  await page.goto("/admin")
+  await page.goto("/admin/users")
 
+  await expect(page.getByRole("heading", { name: "Users" })).toBeVisible()
   await expect(
     page.getByRole("textbox", { name: "Search users" }),
   ).toBeVisible()
@@ -65,8 +57,31 @@ test("Admin users table has search and pagination controls", async ({
   await expect(page.getByRole("button", { name: "Next" })).toBeVisible()
 })
 
+test("Admin operations page holds the queue and database controls", async ({
+  page,
+}) => {
+  await page.goto("/admin/operations")
+
+  await expect(page.getByText("LLM Settings", { exact: true })).toBeVisible()
+  await expect(page.getByText("Queue Controls", { exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Databases" })).toBeVisible()
+  await expect(
+    page.getByText(/Accepting|Draining|Paused|Loading/),
+  ).toBeVisible()
+})
+
+test("Create Tool panel shows the create tool form", async ({ page }) => {
+  await page.goto("/admin/operations")
+
+  await expect(
+    page.getByText("Create Tool", { exact: true }).first(),
+  ).toBeVisible()
+  await expect(page.getByRole("textbox", { name: "Name *" })).toBeVisible()
+  await expect(page.getByRole("textbox", { name: "Command *" })).toBeVisible()
+})
+
 test("Admin can drain and resume the queue", async ({ page }) => {
-  await page.goto("/admin")
+  await page.goto("/admin/operations")
 
   const drainButton = page.getByRole("button", { name: "Drain" })
   const resumeButton = page.getByRole("button", { name: "Resume" })
@@ -84,7 +99,7 @@ test("Admin can drain and resume the queue", async ({ page }) => {
 })
 
 test("Admin can open a user stats drilldown", async ({ page }) => {
-  await page.goto("/admin")
+  await page.goto("/admin/users")
 
   await page.getByRole("button", { name: "Stats" }).first().click()
 
@@ -94,7 +109,7 @@ test("Admin can open a user stats drilldown", async ({ page }) => {
 
 test.describe("Admin user management", () => {
   test("Create a new user successfully", async ({ page }) => {
-    await page.goto("/admin")
+    await page.goto("/admin/users")
 
     const email = randomEmail()
     const password = randomPassword()
@@ -118,7 +133,7 @@ test.describe("Admin user management", () => {
   })
 
   test("Create a superuser", async ({ page }) => {
-    await page.goto("/admin")
+    await page.goto("/admin/users")
 
     const email = randomEmail()
     const password = randomPassword()
@@ -142,7 +157,7 @@ test.describe("Admin user management", () => {
   })
 
   test("Edit a user successfully", async ({ page }) => {
-    await page.goto("/admin")
+    await page.goto("/admin/users")
 
     const email = randomEmail()
     const password = randomPassword()
@@ -195,7 +210,7 @@ test.describe("Admin user management", () => {
   })
 
   test("Delete a user successfully", async ({ page }) => {
-    await page.goto("/admin")
+    await page.goto("/admin/users")
 
     const email = randomEmail()
     const password = randomPassword()
@@ -227,7 +242,7 @@ test.describe("Admin user management", () => {
   })
 
   test("Cancel user creation", async ({ page }) => {
-    await page.goto("/admin")
+    await page.goto("/admin/users")
 
     await page.getByRole("button", { name: "Add User" }).click()
     await page.getByPlaceholder("Email").fill("test@example.com")
@@ -238,7 +253,7 @@ test.describe("Admin user management", () => {
   })
 
   test("Email is required and must be valid", async ({ page }) => {
-    await page.goto("/admin")
+    await page.goto("/admin/users")
 
     await page.getByRole("button", { name: "Add User" }).click()
 
@@ -249,7 +264,7 @@ test.describe("Admin user management", () => {
   })
 
   test("Password must be at least 8 characters", async ({ page }) => {
-    await page.goto("/admin")
+    await page.goto("/admin/users")
 
     await page.getByRole("button", { name: "Add User" }).click()
 
@@ -264,7 +279,7 @@ test.describe("Admin user management", () => {
   })
 
   test("Passwords must match", async ({ page }) => {
-    await page.goto("/admin")
+    await page.goto("/admin/users")
 
     await page.getByRole("button", { name: "Add User" }).click()
 
@@ -280,7 +295,9 @@ test.describe("Admin user management", () => {
 test.describe("Admin page access control", () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
-  test("Non-superuser cannot access admin page", async ({ page }) => {
+  test("A user without admin permissions is redirected out", async ({
+    page,
+  }) => {
     const email = randomEmail()
     const password = randomPassword()
 
@@ -289,16 +306,50 @@ test.describe("Admin page access control", () => {
 
     await page.goto("/admin")
 
-    await expect(page.getByRole("heading", { name: "Users" })).not.toBeVisible()
+    await expect(page.getByRole("heading", { name: "Admin" })).not.toBeVisible()
     await expect(page).not.toHaveURL(/\/admin/)
   })
 
-  test("Superuser can access admin page", async ({ page }) => {
+  test("Superuser can access the admin dashboard", async ({ page }) => {
     await logInUser(page, firstSuperuser, firstSuperuserPassword)
 
     await page.goto("/admin")
 
-    await expect(page.getByRole("heading", { name: "Users" })).toBeVisible()
+    await expect(
+      page.getByRole("heading", { name: "Admin", exact: true }),
+    ).toBeVisible()
+  })
+
+  test("Stats permission shows stats and hides management sections", async ({
+    page,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+
+    const user = await createUser({ email, password })
+    const role = await createRole({
+      name: `stats-viewer-${Date.now()}`,
+      permissions: ["stats:read"],
+    })
+    await assignRole({ userId: user.id, roleId: role.id })
+
+    await logInUser(page, email, password)
+    await page.goto("/admin")
+
+    await expect(
+      page.getByRole("heading", { name: "Admin", exact: true }),
+    ).toBeVisible()
+    await expect(page.getByRole("link", { name: "Users" })).not.toBeVisible()
+    await expect(
+      page.getByRole("link", { name: "Operations" }),
+    ).not.toBeVisible()
+    await expect(page.getByText("Total Runs").first()).toBeVisible()
+
+    await page.goto("/admin/users")
+    await expect(page).toHaveURL(/\/admin$/)
+
+    await page.goto("/admin/operations")
+    await expect(page).toHaveURL(/\/admin$/)
   })
 })
 

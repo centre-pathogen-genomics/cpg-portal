@@ -1790,6 +1790,10 @@ export class SettingsService {
 export class StatsService {
     /**
      * Get System Stats
+     * Aggregate portal statistics for the admin dashboard.
+     *
+     * Covers users, files, runs and tools, plus the newest runs, optionally
+     * limited to a date range.
      */
     public static getSystemStats<ThrowOnError extends boolean = false>(options?: Options<StatsGetSystemStatsData, ThrowOnError>) {
         return (options?.client ?? _heyApiClient).get<StatsGetSystemStatsResponses, StatsGetSystemStatsErrors, ThrowOnError>({
@@ -1807,6 +1811,7 @@ export class StatsService {
     
     /**
      * Get Stats Summary
+     * Portal totals for compact widgets.
      */
     public static getStatsSummary<ThrowOnError extends boolean = false>(options?: Options<StatsGetStatsSummaryData, ThrowOnError>) {
         return (options?.client ?? _heyApiClient).get<StatsGetStatsSummaryResponses, unknown, ThrowOnError>({
@@ -1824,6 +1829,9 @@ export class StatsService {
     
     /**
      * Get User Detail Stats
+     * One user's runs, storage and favourite tools.
+     *
+     * Drives the dashboard user drilldown.
      */
     public static getUserDetailStats<ThrowOnError extends boolean = false>(options: Options<StatsGetUserDetailStatsData, ThrowOnError>) {
         return (options.client ?? _heyApiClient).get<StatsGetUserDetailStatsResponses, StatsGetUserDetailStatsErrors, ThrowOnError>({
@@ -1841,6 +1849,9 @@ export class StatsService {
     
     /**
      * Get Tool Detail Stats
+     * One tool's runs and top users across every version.
+     *
+     * Drives the dashboard tool drilldown.
      */
     public static getToolDetailStats<ThrowOnError extends boolean = false>(options: Options<StatsGetToolDetailStatsData, ThrowOnError>) {
         return (options.client ?? _heyApiClient).get<StatsGetToolDetailStatsResponses, StatsGetToolDetailStatsErrors, ThrowOnError>({
@@ -1860,6 +1871,7 @@ export class StatsService {
 export class AdminService {
     /**
      * Read Queue Status
+     * Read the run queue state and worker CPU usage.
      */
     public static readQueueStatus<ThrowOnError extends boolean = false>(options?: Options<AdminReadQueueStatusData, ThrowOnError>) {
         return (options?.client ?? _heyApiClient).get<AdminReadQueueStatusResponses, unknown, ThrowOnError>({
@@ -1877,6 +1889,7 @@ export class AdminService {
     
     /**
      * Pause Queue
+     * Drain the queue: running runs finish, pending ones wait.
      */
     public static pauseQueue<ThrowOnError extends boolean = false>(options: Options<AdminPauseQueueData, ThrowOnError>) {
         return (options.client ?? _heyApiClient).post<AdminPauseQueueResponses, AdminPauseQueueErrors, ThrowOnError>({
@@ -1898,6 +1911,7 @@ export class AdminService {
     
     /**
      * Resume Queue
+     * Accept runs again and dispatch what waited while paused.
      */
     public static resumeQueue<ThrowOnError extends boolean = false>(options?: Options<AdminResumeQueueData, ThrowOnError>) {
         return (options?.client ?? _heyApiClient).post<AdminResumeQueueResponses, unknown, ThrowOnError>({

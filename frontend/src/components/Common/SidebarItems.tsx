@@ -12,6 +12,7 @@ import {
   FiUsers,
 } from "react-icons/fi"
 import { IoGlasses } from "react-icons/io5"
+import { canAccessAdmin } from "@/lib/admin"
 import { hasPermission } from "@/lib/permissions"
 import useAuth from "../../hooks/useAuth"
 import StorageStats from "../Files/StorageStats"
@@ -43,7 +44,7 @@ const SidebarItems = ({ onClose }: SidebarItemsProps) => {
       ]
 
   const items = [...userItems]
-  if (currentUser?.is_superuser) {
+  if (canAccessAdmin(currentUser)) {
     items.push({ icon: FiUsers, title: "Admin", path: "/admin" })
   }
   if (hasPermission(currentUser, "rbac:read")) {

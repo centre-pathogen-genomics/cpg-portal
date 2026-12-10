@@ -176,6 +176,36 @@ def test_direct_permission_grants_and_removal_revokes(
     )
 
 
+def test_stats_read_opens_stats_but_not_management(
+    client: TestClient,
+    db: Session,
+    superuser_token_headers: dict[str, str],
+) -> None:
+    """A dashboard grant is fine-grained: stats without user management."""
+    user, headers = _create_user_headers(client, db)
+    access_url = f"{settings.API_V1_STR}/rbac/users/{user.id}/access"
+    current = client.get(access_url, headers=superuser_token_headers).json()
+
+    granted = client.put(
+        access_url,
+        headers=superuser_token_headers,
+        json={"role_ids": current["role_ids"], "permissions": ["stats:read"]},
+    )
+    assert granted.status_code == 200
+
+    assert (
+        client.get(f"{settings.API_V1_STR}/stats/stats", headers=headers).status_code
+        == 200
+    )
+    assert (
+        client.get(f"{settings.API_V1_STR}/users/", headers=headers).status_code == 403
+    )
+    assert (
+        client.get(f"{settings.API_V1_STR}/admin/queue", headers=headers).status_code
+        == 403
+    )
+
+
 def test_unknown_permission_and_role_are_rejected(
     client: TestClient, superuser_token_headers: dict[str, str]
 ) -> None:

@@ -9,3 +9,11 @@ export function hasPermission(
     (user?.permissions ?? []).includes(permission)
   )
 }
+
+/** True when the user holds at least one of `permissions`. */
+export function hasAnyPermission(
+  user: Pick<UserMe, "is_superuser" | "permissions"> | undefined,
+  permissions: readonly string[],
+): boolean {
+  return permissions.some((permission) => hasPermission(user, permission))
+}

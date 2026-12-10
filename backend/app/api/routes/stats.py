@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import HTTPException, Query
 from sqlalchemy import or_
-from sqlmodel import Session, SQLModel, and_, func, select
+from sqlmodel import Session, SQLModel, and_, col, func, select
 
 from app.api.deps import SessionDep
 from app.api.permission_router import PermissionAPIRouter
@@ -52,6 +52,9 @@ class UserStats(SQLModel):
     total: int
     active: int
     superusers: int
+    # Confirmed their address and wait for someone with users:update to
+    # approve them.
+    pending: int
     active_last_30_days: int
 
 
@@ -92,6 +95,8 @@ class SystemStats(SQLModel):
     files: FileStats
     runs: RunStats
     tools: ToolStats
+    # The dashboard feed: newest runs across every owner and tool.
+    recent_runs: list[RecentRun]
 
 
 class SummaryUserStats(SQLModel):
@@ -241,6 +246,12 @@ def _get_user_stats(
     superusers = session.exec(
         select(func.count()).select_from(User).where(User.is_superuser)
     ).one()
+    pending_users = session.exec(
+        select(func.count())
+        .select_from(User)
+        .where(User.email_verified)
+        .where(col(User.is_active).is_(False))
+    ).one()
 
     activity_start = start or (datetime.utcnow() - timedelta(days=30))
     active_users_query = (
@@ -256,6 +267,7 @@ def _get_user_stats(
         total=total_users,
         active=active_users,
         superusers=superusers,
+        pending=pending_users,
         active_last_30_days=active_users_in_range,
     )
 
@@ -446,12 +458,19 @@ def get_system_stats(
     start: datetime | None = Query(default=None),
     end: datetime | None = Query(default=None),
 ) -> SystemStats:
+    """
+    Aggregate portal statistics for the admin dashboard.
+
+    Covers users, files, runs and tools, plus the newest runs, optionally
+    limited to a date range.
+    """
     _validate_date_range(start, end)
     return SystemStats(
         users=_get_user_stats(session, start=start, end=end),
         files=_get_file_stats(session),
         runs=_get_run_stats(session, start=start, end=end),
         tools=_get_tool_stats(session, start=start, end=end),
+        recent_runs=_recent_runs(session, start=start, end=end),
     )
 
 
@@ -459,6 +478,9 @@ def get_system_stats(
 def get_stats_summary(
     session: SessionDep,
 ) -> StatsResponse:
+    """
+    Portal totals for compact widgets.
+    """
     total_users = session.exec(select(func.count()).select_from(User)).one()
     total_tools = session.exec(select(func.count()).select_from(Tool)).one()
     enabled_tools = _count_available_tools(session)
@@ -487,6 +509,11 @@ def get_user_detail_stats(
     start: datetime | None = Query(default=None),
     end: datetime | None = Query(default=None),
 ) -> UserDetailStats:
+    """
+    One user's runs, storage and favourite tools.
+
+    Drives the dashboard user drilldown.
+    """
     _validate_date_range(start, end)
     user = session.get(User, user_id)
     if not user:
@@ -524,6 +551,11 @@ def get_tool_detail_stats(
     start: datetime | None = Query(default=None),
     end: datetime | None = Query(default=None),
 ) -> ToolDetailStats:
+    """
+    One tool's runs and top users across every version.
+
+    Drives the dashboard tool drilldown.
+    """
     _validate_date_range(start, end)
     tool = session.get(Tool, tool_id)
     if not tool:

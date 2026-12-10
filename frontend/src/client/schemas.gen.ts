@@ -2566,10 +2566,17 @@ export const SystemStatsSchema = {
         },
         tools: {
             '$ref': '#/components/schemas/ToolStats'
+        },
+        recent_runs: {
+            items: {
+                '$ref': '#/components/schemas/RecentRun'
+            },
+            type: 'array',
+            title: 'Recent Runs'
         }
     },
     type: 'object',
-    required: ['users', 'files', 'runs', 'tools'],
+    required: ['users', 'files', 'runs', 'tools', 'recent_runs'],
     title: 'SystemStats'
 } as const;
 
@@ -4461,13 +4468,17 @@ export const UserStatsSchema = {
             type: 'integer',
             title: 'Superusers'
         },
+        pending: {
+            type: 'integer',
+            title: 'Pending'
+        },
         active_last_30_days: {
             type: 'integer',
             title: 'Active Last 30 Days'
         }
     },
     type: 'object',
-    required: ['total', 'active', 'superusers', 'active_last_30_days'],
+    required: ['total', 'active', 'superusers', 'pending', 'active_last_30_days'],
     title: 'UserStats'
 } as const;
 

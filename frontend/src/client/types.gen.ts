@@ -1500,6 +1500,10 @@ export type SystemStats = {
     files: FileStats;
     runs: RunStats;
     tools: ToolStats;
+    /**
+     * Recent Runs
+     */
+    recent_runs: Array<RecentRun>;
 };
 
 /**
@@ -2445,6 +2449,10 @@ export type UserStats = {
      * Superusers
      */
     superusers: number;
+    /**
+     * Pending
+     */
+    pending: number;
     /**
      * Active Last 30 Days
      */

@@ -2584,6 +2584,10 @@ export const getSystemStatsQueryKey = (options?: Options<StatsGetSystemStatsData
 
 /**
  * Get System Stats
+ * Aggregate portal statistics for the admin dashboard.
+ *
+ * Covers users, files, runs and tools, plus the newest runs, optionally
+ * limited to a date range.
  */
 export const getSystemStatsOptions = (options?: Options<StatsGetSystemStatsData>) => {
     return queryOptions({
@@ -2635,6 +2639,10 @@ export const getSystemStatsInfiniteQueryKey = (options?: Options<StatsGetSystemS
 
 /**
  * Get System Stats
+ * Aggregate portal statistics for the admin dashboard.
+ *
+ * Covers users, files, runs and tools, plus the newest runs, optionally
+ * limited to a date range.
  */
 export const getSystemStatsInfiniteOptions = (options?: Options<StatsGetSystemStatsData>) => {
     return infiniteQueryOptions<StatsGetSystemStatsResponse, AxiosError<StatsGetSystemStatsError>, InfiniteData<StatsGetSystemStatsResponse>, QueryKey<Options<StatsGetSystemStatsData>>, string | null | Pick<QueryKey<Options<StatsGetSystemStatsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
@@ -2664,6 +2672,7 @@ export const getStatsSummaryQueryKey = (options?: Options<StatsGetStatsSummaryDa
 
 /**
  * Get Stats Summary
+ * Portal totals for compact widgets.
  */
 export const getStatsSummaryOptions = (options?: Options<StatsGetStatsSummaryData>) => {
     return queryOptions({
@@ -2684,6 +2693,9 @@ export const getUserDetailStatsQueryKey = (options: Options<StatsGetUserDetailSt
 
 /**
  * Get User Detail Stats
+ * One user's runs, storage and favourite tools.
+ *
+ * Drives the dashboard user drilldown.
  */
 export const getUserDetailStatsOptions = (options: Options<StatsGetUserDetailStatsData>) => {
     return queryOptions({
@@ -2704,6 +2716,9 @@ export const getUserDetailStatsInfiniteQueryKey = (options: Options<StatsGetUser
 
 /**
  * Get User Detail Stats
+ * One user's runs, storage and favourite tools.
+ *
+ * Drives the dashboard user drilldown.
  */
 export const getUserDetailStatsInfiniteOptions = (options: Options<StatsGetUserDetailStatsData>) => {
     return infiniteQueryOptions<StatsGetUserDetailStatsResponse, AxiosError<StatsGetUserDetailStatsError>, InfiniteData<StatsGetUserDetailStatsResponse>, QueryKey<Options<StatsGetUserDetailStatsData>>, string | null | Pick<QueryKey<Options<StatsGetUserDetailStatsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
@@ -2733,6 +2748,9 @@ export const getToolDetailStatsQueryKey = (options: Options<StatsGetToolDetailSt
 
 /**
  * Get Tool Detail Stats
+ * One tool's runs and top users across every version.
+ *
+ * Drives the dashboard tool drilldown.
  */
 export const getToolDetailStatsOptions = (options: Options<StatsGetToolDetailStatsData>) => {
     return queryOptions({
@@ -2753,6 +2771,9 @@ export const getToolDetailStatsInfiniteQueryKey = (options: Options<StatsGetTool
 
 /**
  * Get Tool Detail Stats
+ * One tool's runs and top users across every version.
+ *
+ * Drives the dashboard tool drilldown.
  */
 export const getToolDetailStatsInfiniteOptions = (options: Options<StatsGetToolDetailStatsData>) => {
     return infiniteQueryOptions<StatsGetToolDetailStatsResponse, AxiosError<StatsGetToolDetailStatsError>, InfiniteData<StatsGetToolDetailStatsResponse>, QueryKey<Options<StatsGetToolDetailStatsData>>, string | null | Pick<QueryKey<Options<StatsGetToolDetailStatsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
@@ -2782,6 +2803,7 @@ export const readQueueStatusQueryKey = (options?: Options<AdminReadQueueStatusDa
 
 /**
  * Read Queue Status
+ * Read the run queue state and worker CPU usage.
  */
 export const readQueueStatusOptions = (options?: Options<AdminReadQueueStatusData>) => {
     return queryOptions({
@@ -2802,6 +2824,7 @@ export const pauseQueueQueryKey = (options: Options<AdminPauseQueueData>) => cre
 
 /**
  * Pause Queue
+ * Drain the queue: running runs finish, pending ones wait.
  */
 export const pauseQueueOptions = (options: Options<AdminPauseQueueData>) => {
     return queryOptions({
@@ -2820,6 +2843,7 @@ export const pauseQueueOptions = (options: Options<AdminPauseQueueData>) => {
 
 /**
  * Pause Queue
+ * Drain the queue: running runs finish, pending ones wait.
  */
 export const pauseQueueMutation = (options?: Partial<Options<AdminPauseQueueData>>): UseMutationOptions<AdminPauseQueueResponse, AxiosError<AdminPauseQueueError>, Options<AdminPauseQueueData>> => {
     const mutationOptions: UseMutationOptions<AdminPauseQueueResponse, AxiosError<AdminPauseQueueError>, Options<AdminPauseQueueData>> = {
@@ -2839,6 +2863,7 @@ export const resumeQueueQueryKey = (options?: Options<AdminResumeQueueData>) => 
 
 /**
  * Resume Queue
+ * Accept runs again and dispatch what waited while paused.
  */
 export const resumeQueueOptions = (options?: Options<AdminResumeQueueData>) => {
     return queryOptions({
@@ -2857,6 +2882,7 @@ export const resumeQueueOptions = (options?: Options<AdminResumeQueueData>) => {
 
 /**
  * Resume Queue
+ * Accept runs again and dispatch what waited while paused.
  */
 export const resumeQueueMutation = (options?: Partial<Options<AdminResumeQueueData>>): UseMutationOptions<AdminResumeQueueResponse, AxiosError<DefaultError>, Options<AdminResumeQueueData>> => {
     const mutationOptions: UseMutationOptions<AdminResumeQueueResponse, AxiosError<DefaultError>, Options<AdminResumeQueueData>> = {

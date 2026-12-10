@@ -9,6 +9,7 @@ import {
   SidebarHeader,
 } from "@/components/ui/sidebar"
 import useAuth from "@/hooks/useAuth"
+import { canAccessAdmin } from "@/lib/admin"
 import { hasPermission } from "@/lib/permissions"
 import { type Item, Main } from "./Main"
 import { User } from "./User"
@@ -23,7 +24,7 @@ export function AppSidebar() {
   const { user: currentUser } = useAuth()
 
   const items = [...baseItems]
-  if (currentUser?.is_superuser) {
+  if (canAccessAdmin(currentUser)) {
     items.push({ icon: Users, title: "Admin", path: "/admin" })
   }
   if (hasPermission(currentUser, "rbac:read")) {

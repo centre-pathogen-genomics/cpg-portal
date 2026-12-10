@@ -90,7 +90,9 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
+import { hasPermission } from "@/lib/permissions"
 import { handleError } from "@/utils"
 import CommandField from "../../../components/Tools/CommandField"
 import ToolDatabasesSection from "../../../components/Tools/ToolDatabasesSection"
@@ -215,7 +217,7 @@ export const Route = createFileRoute("/_layout/tools/$name_/edit")({
     }).catch(() => {
       throw redirect({ to: "/login" })
     })
-    if (!response.data.is_superuser) {
+    if (!hasPermission(response.data, "tools:update")) {
       throw redirect({ to: "/" })
     }
   },
@@ -1119,6 +1121,7 @@ function InputsTab({
   control: Control<ToolFormData>
   tool: ToolPublic
 }) {
+  const { user } = useAuth()
   const params = useFieldArray({ control, name: "params" })
   const setupFiles = useFieldArray({ control, name: "setup_files" })
   const timeline = useFieldArray({ control, name: "timeline" })
@@ -1373,7 +1376,13 @@ function InputsTab({
           ))}
         </CardContent>
       </Card>
-      <ToolDatabasesSection tool={tool} canManage />
+      <ToolDatabasesSection
+        tool={tool}
+        canManage={hasPermission(user, "tools:update")}
+        canDetach={hasPermission(user, "tools:delete")}
+        canReadDatabases={hasPermission(user, "databases:read")}
+        canInstallVersion={hasPermission(user, "databases:update")}
+      />
       <Card className="rounded-md">
         <CardHeader className="flex-row items-center justify-between">
           <CardTitle>Setup Files</CardTitle>
