@@ -302,7 +302,11 @@ async def create_run(
         params_visible = visible_params(param_dicts, params)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    normalized_params = dict(params)
+    # Only the parameters the tool declares reach its command and setup files.
+    declared = {param.name for param in tool_params}
+    normalized_params = {
+        name: value for name, value in params.items() if name in declared
+    }
     for param in tool_params:
         if not params_visible.get(param.name, True):
             normalized_params.pop(param.name, None)
