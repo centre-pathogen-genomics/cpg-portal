@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { Plus, Trash2 } from "lucide-react"
 import { type FormEvent, useDeferredValue, useState } from "react"
 
@@ -419,12 +420,46 @@ export default function SignupPatternPanel({
   const resource = mode === "allow" ? "signup_allowlist" : "signup_blocklist"
   const canCreate = hasPermission(user, `${resource}:create`)
   const canDelete = hasPermission(user, `${resource}:delete`)
+  const canReadAllowlist = hasPermission(user, "signup_allowlist:read")
+  const canReadBlocklist = hasPermission(user, "signup_blocklist:read")
 
   return (
-    <section>
+    <section className="mt-6">
       <AdminSectionHeader
         title={config.heading}
         description={config.description}
+        actions={
+          canReadAllowlist &&
+          canReadBlocklist && (
+            <nav
+              className="inline-flex rounded-lg border bg-muted/40 p-1"
+              aria-label="Signup lists"
+            >
+              <Link
+                to="/admin/signup/allowlist"
+                className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                activeProps={{
+                  className:
+                    "rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground shadow-sm",
+                  "aria-current": "page",
+                }}
+              >
+                Allowlist
+              </Link>
+              <Link
+                to="/admin/signup/blocklist"
+                className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                activeProps={{
+                  className:
+                    "rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground shadow-sm",
+                  "aria-current": "page",
+                }}
+              >
+                Blocklist
+              </Link>
+            </nav>
+          )
+        }
       />
       {canCreate && <AddEntryForm config={config} />}
       {mode === "allow" ? (
