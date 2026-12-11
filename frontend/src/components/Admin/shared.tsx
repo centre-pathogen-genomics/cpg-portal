@@ -109,7 +109,7 @@ export function AdminSectionHeader({
   actions?: React.ReactNode
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 className="text-2xl font-bold">{title}</h2>
         {description && (
