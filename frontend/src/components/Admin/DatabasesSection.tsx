@@ -42,7 +42,7 @@ import {
 } from "@/components/ui/accordion"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -300,13 +300,12 @@ export default function DatabasesSection() {
   return (
     <Card className="gap-0 rounded border-border py-0 shadow-sm">
       <CardHeader className="pt-6">
-        <CardTitle>Databases</CardTitle>
         <p className="text-sm text-muted-foreground">
           A database is a named dataset; each version is an immutable snapshot.
           Tools attach the database and use its newest installed version, so a
           new snapshot rolls out without touching every tool.
         </p>
-        <div className="col-start-2 row-span-2 row-start-1 self-start justify-self-end">
+        <div className="col-start-2 row-start-1 self-start justify-self-end">
           {canCreate && (
             <Button
               type="button"

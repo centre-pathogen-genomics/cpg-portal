@@ -20,6 +20,7 @@ import {
   readUsersOptions,
 } from "@/client/@tanstack/react-query.gen"
 import {
+  AdminSectionHeader,
   buildStatsQuery,
   formatBytes,
   formatDateTime,
@@ -369,268 +370,267 @@ export default function RunLedger() {
   const resetFilters = () => void navigate({ to: "/admin/runs", search: {} })
 
   return (
-    <div className="mt-6 space-y-5">
-      <div>
-        <h2 className="text-2xl font-bold">Runs</h2>
-        <p className="text-sm text-muted-foreground">
-          Every user&apos;s runs, read-only. Facts show timings and input sizes;
-          parameters, logs and outputs stay with the owner.
-        </p>
-      </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="space-y-2">
-          <Label>Range</Label>
-          <div className="flex flex-wrap gap-2">
-            {quickDateFilters.map((filter) => (
-              <Button
-                key={filter.value}
-                type="button"
-                variant="outline"
-                onClick={() => applyQuickDateFilter(filter.value)}
-              >
-                {filter.label}
-              </Button>
-            ))}
-          </div>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="runs-start">Start</Label>
-          <Input
-            id="runs-start"
-            type="datetime-local"
-            value={search.start ?? ""}
-            onChange={(event) =>
-              update({ start: event.target.value || undefined })
-            }
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="runs-end">End</Label>
-          <Input
-            id="runs-end"
-            type="datetime-local"
-            value={search.end ?? ""}
-            onChange={(event) =>
-              update({ end: event.target.value || undefined })
-            }
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="runs-status">Status</Label>
-          <select
-            id="runs-status"
-            className="h-9 rounded-md border bg-background px-3"
-            value={search.status ?? ""}
-            onChange={(event) =>
-              update({
-                status: (event.target.value || undefined) as
-                  | RunStatus
-                  | undefined,
-              })
-            }
-          >
-            <option value="">All statuses</option>
-            {STATUS_OPTIONS.map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="runs-tool">Tool</Label>
-          <select
-            id="runs-tool"
-            className="h-9 max-w-[220px] rounded-md border bg-background px-3"
-            value={search.tool ?? ""}
-            onChange={(event) =>
-              update({ tool: event.target.value || undefined })
-            }
-          >
-            <option value="">All tools</option>
-            {toolNames.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </div>
-        {canListUsers && (
+    <div className="mt-6">
+      <AdminSectionHeader
+        title="Runs"
+        description="Every user's runs, read-only. Facts show timings and input sizes; parameters, logs and outputs stay with the owner."
+      />
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-2">
-            <Label htmlFor="runs-owner">User</Label>
-            <select
-              id="runs-owner"
-              className="h-9 max-w-[220px] rounded-md border bg-background px-3"
-              value={search.owner ?? ""}
+            <Label>Range</Label>
+            <div className="flex flex-wrap gap-2">
+              {quickDateFilters.map((filter) => (
+                <Button
+                  key={filter.value}
+                  type="button"
+                  variant="outline"
+                  onClick={() => applyQuickDateFilter(filter.value)}
+                >
+                  {filter.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="runs-start">Start</Label>
+            <Input
+              id="runs-start"
+              type="datetime-local"
+              value={search.start ?? ""}
               onChange={(event) =>
-                update({ owner: event.target.value || undefined })
+                update({ start: event.target.value || undefined })
+              }
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="runs-end">End</Label>
+            <Input
+              id="runs-end"
+              type="datetime-local"
+              value={search.end ?? ""}
+              onChange={(event) =>
+                update({ end: event.target.value || undefined })
+              }
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="runs-status">Status</Label>
+            <select
+              id="runs-status"
+              className="h-9 rounded-md border bg-background px-3"
+              value={search.status ?? ""}
+              onChange={(event) =>
+                update({
+                  status: (event.target.value || undefined) as
+                    | RunStatus
+                    | undefined,
+                })
               }
             >
-              <option value="">All users</option>
-              {users.map((owner: UserPublic) => (
-                <option key={owner.id} value={owner.id}>
-                  {owner.full_name || owner.email}
+              <option value="">All statuses</option>
+              {STATUS_OPTIONS.map((status) => (
+                <option key={status} value={status}>
+                  {status}
                 </option>
               ))}
             </select>
           </div>
-        )}
-        <form
-          className="flex items-end gap-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            update({ q: nameDraft.trim() || undefined })
-          }}
-        >
           <div className="space-y-2">
-            <Label htmlFor="runs-name">Run name</Label>
-            <Input
-              id="runs-name"
-              value={nameDraft}
-              onChange={(event) => setNameDraft(event.target.value)}
-              placeholder="Search"
-            />
+            <Label htmlFor="runs-tool">Tool</Label>
+            <select
+              id="runs-tool"
+              className="h-9 max-w-[220px] rounded-md border bg-background px-3"
+              value={search.tool ?? ""}
+              onChange={(event) =>
+                update({ tool: event.target.value || undefined })
+              }
+            >
+              <option value="">All tools</option>
+              {toolNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
           </div>
-          <Button
-            type="submit"
-            variant="outline"
-            size="icon"
-            aria-label="Search runs"
-          >
-            <Search />
-          </Button>
-        </form>
-        <Button type="button" variant="ghost" onClick={resetFilters}>
-          <RotateCcw />
-          Reset
-        </Button>
-      </div>
-
-      <SummaryStrip
-        summary={runsQuery.data?.summary}
-        isLoading={runsQuery.isLoading}
-      />
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="min-w-0">
-          <Card className="overflow-hidden rounded border-border py-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Run</TableHead>
-                  <TableHead>Tool</TableHead>
-                  <TableHead>Owner</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead>Duration</TableHead>
-                  <TableHead>CPUs</TableHead>
-                  <TableHead>Inputs</TableHead>
-                  <TableHead>
-                    <span className="sr-only">Facts</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((run: AdminRunRow) => (
-                  <TableRow key={run.id}>
-                    <TableCell className="max-w-[180px] truncate font-medium">
-                      {run.name || run.id.split("-")[0]}
-                    </TableCell>
-                    <TableCell className="max-w-[140px] truncate">
-                      {run.tool_name}
-                      {run.tool_version ? ` v${run.tool_version}` : ""}
-                    </TableCell>
-                    <TableCell className="max-w-[180px] truncate">
-                      {canListUsers ? (
-                        <Link
-                          to="/admin/users/$userId"
-                          params={{ userId: run.owner_id }}
-                          className="hover:underline"
-                        >
-                          {run.owner_name || run.owner_email}
-                        </Link>
-                      ) : (
-                        run.owner_email
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge status={run.status} />
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {formatDateTime(run.created_at)}
-                    </TableCell>
-                    <TableCell>
-                      {formatDuration(run.duration_seconds)}
-                    </TableCell>
-                    <TableCell>{run.cpus ?? 1}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {(run.n_input_files ?? 0) > 0
-                        ? `${run.n_input_files} · ${formatBytes(run.input_bytes ?? 0)}`
-                        : "—"}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setSearch({ run: run.id })}
-                      >
-                        Facts
-                      </Button>
-                    </TableCell>
-                  </TableRow>
+          {canListUsers && (
+            <div className="space-y-2">
+              <Label htmlFor="runs-owner">User</Label>
+              <select
+                id="runs-owner"
+                className="h-9 max-w-[220px] rounded-md border bg-background px-3"
+                value={search.owner ?? ""}
+                onChange={(event) =>
+                  update({ owner: event.target.value || undefined })
+                }
+              >
+                <option value="">All users</option>
+                {users.map((owner: UserPublic) => (
+                  <option key={owner.id} value={owner.id}>
+                    {owner.full_name || owner.email}
+                  </option>
                 ))}
-              </TableBody>
-            </Table>
-            {!runsQuery.isLoading && rows.length === 0 && (
-              <p className="p-6 text-sm text-muted-foreground">
-                No runs match these filters.
-              </p>
-            )}
-            {runsQuery.isError && (
-              <p className="p-6 text-sm text-destructive">
-                Could not load runs.
-              </p>
-            )}
-          </Card>
-          <PaginatedTableFooter
-            isLoading={runsQuery.isLoading}
-            isFetching={runsQuery.isFetching}
-            itemLabel="runs"
-            onPageChange={(next) => update({ page: next })}
-            onPageSizeChange={(next) => {
-              setPageSize(next)
-              update({ page: 1 })
+              </select>
+            </div>
+          )}
+          <form
+            className="flex items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              update({ q: nameDraft.trim() || undefined })
             }}
-            page={page}
-            pageSize={pageSize}
-            totalCount={total}
-          />
-        </div>
-
-        <div className="min-w-0">
-          <StatsPanel title="Breakdown">
-            <div className="space-y-3">
-              <div className="flex flex-wrap gap-1">
-                {GROUP_OPTIONS.map((option) => (
-                  <Button
-                    key={option.value}
-                    type="button"
-                    size="sm"
-                    variant={groupBy === option.value ? "default" : "outline"}
-                    onClick={() => update({ groupBy: option.value })}
-                  >
-                    {option.label}
-                  </Button>
-                ))}
-              </div>
-              <Breakdown
-                groupBy={groupBy}
-                items={breakdownQuery.data?.items ?? []}
-                onSelect={selectBreakdown}
+          >
+            <div className="space-y-2">
+              <Label htmlFor="runs-name">Run name</Label>
+              <Input
+                id="runs-name"
+                value={nameDraft}
+                onChange={(event) => setNameDraft(event.target.value)}
+                placeholder="Search"
               />
             </div>
-          </StatsPanel>
+            <Button
+              type="submit"
+              variant="outline"
+              size="icon"
+              aria-label="Search runs"
+            >
+              <Search />
+            </Button>
+          </form>
+          <Button type="button" variant="ghost" onClick={resetFilters}>
+            <RotateCcw />
+            Reset
+          </Button>
+        </div>
+
+        <SummaryStrip
+          summary={runsQuery.data?.summary}
+          isLoading={runsQuery.isLoading}
+        />
+
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="min-w-0">
+            <Card className="overflow-hidden rounded border-border py-0">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Run</TableHead>
+                    <TableHead>Tool</TableHead>
+                    <TableHead>Owner</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Created</TableHead>
+                    <TableHead>Duration</TableHead>
+                    <TableHead>CPUs</TableHead>
+                    <TableHead>Inputs</TableHead>
+                    <TableHead>
+                      <span className="sr-only">Facts</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((run: AdminRunRow) => (
+                    <TableRow key={run.id}>
+                      <TableCell className="max-w-[180px] truncate font-medium">
+                        {run.name || run.id.split("-")[0]}
+                      </TableCell>
+                      <TableCell className="max-w-[140px] truncate">
+                        {run.tool_name}
+                        {run.tool_version ? ` v${run.tool_version}` : ""}
+                      </TableCell>
+                      <TableCell className="max-w-[180px] truncate">
+                        {canListUsers ? (
+                          <Link
+                            to="/admin/users/$userId"
+                            params={{ userId: run.owner_id }}
+                            className="hover:underline"
+                          >
+                            {run.owner_name || run.owner_email}
+                          </Link>
+                        ) : (
+                          run.owner_email
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={run.status} />
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">
+                        {formatDateTime(run.created_at)}
+                      </TableCell>
+                      <TableCell>
+                        {formatDuration(run.duration_seconds)}
+                      </TableCell>
+                      <TableCell>{run.cpus ?? 1}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {(run.n_input_files ?? 0) > 0
+                          ? `${run.n_input_files} · ${formatBytes(run.input_bytes ?? 0)}`
+                          : "—"}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setSearch({ run: run.id })}
+                        >
+                          Facts
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {!runsQuery.isLoading && rows.length === 0 && (
+                <p className="p-6 text-sm text-muted-foreground">
+                  No runs match these filters.
+                </p>
+              )}
+              {runsQuery.isError && (
+                <p className="p-6 text-sm text-destructive">
+                  Could not load runs.
+                </p>
+              )}
+            </Card>
+            <PaginatedTableFooter
+              isLoading={runsQuery.isLoading}
+              isFetching={runsQuery.isFetching}
+              itemLabel="runs"
+              onPageChange={(next) => update({ page: next })}
+              onPageSizeChange={(next) => {
+                setPageSize(next)
+                update({ page: 1 })
+              }}
+              page={page}
+              pageSize={pageSize}
+              totalCount={total}
+            />
+          </div>
+
+          <div className="min-w-0">
+            <StatsPanel title="Breakdown">
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-1">
+                  {GROUP_OPTIONS.map((option) => (
+                    <Button
+                      key={option.value}
+                      type="button"
+                      size="sm"
+                      variant={groupBy === option.value ? "default" : "outline"}
+                      onClick={() => update({ groupBy: option.value })}
+                    >
+                      {option.label}
+                    </Button>
+                  ))}
+                </div>
+                <Breakdown
+                  groupBy={groupBy}
+                  items={breakdownQuery.data?.items ?? []}
+                  onSelect={selectBreakdown}
+                />
+              </div>
+            </StatsPanel>
+          </div>
         </div>
       </div>
 

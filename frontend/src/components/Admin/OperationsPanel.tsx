@@ -14,6 +14,7 @@ import {
 import CreateTool from "@/components/Admin/CreateTool"
 import DatabasesSection from "@/components/Admin/DatabasesSection"
 import {
+  AdminSectionHeader,
   formatDateTime,
   StatsPanel,
   StatValue,
@@ -242,9 +243,10 @@ export default function OperationsPanel() {
     <>
       {hasControls && (
         <section className="mt-6">
-          <div className="mb-5">
-            <h2 className="text-2xl font-bold">Controls</h2>
-          </div>
+          <AdminSectionHeader
+            title="Controls"
+            description="Queue state, tool creation and LLM settings."
+          />
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
             {canCreateTool && (
               <StatsPanel title="Create Tool">
@@ -259,12 +261,10 @@ export default function OperationsPanel() {
 
       {canReadDatabases && (
         <section id="databases" className="mt-8">
-          <div className="mb-5">
-            <h2 className="text-2xl font-bold">Databases</h2>
-            <p className="text-sm text-muted-foreground">
-              Create, install and update reference databases shared by tools.
-            </p>
-          </div>
+          <AdminSectionHeader
+            title="Databases"
+            description="Create, install and update reference databases shared by tools."
+          />
           <DatabasesSection />
         </section>
       )}

@@ -20,6 +20,7 @@ import {
   type UserTableData,
   userStatus,
 } from "@/components/Admin/columns"
+import { AdminSectionHeader } from "@/components/Admin/shared"
 import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog"
 import { DataTable } from "@/components/Common/DataTable"
 import PendingUsers from "@/components/Pending/PendingUsers"
@@ -243,16 +244,12 @@ export default function UsersPanel() {
   const canCreate = hasPermission(user, "users:create")
 
   return (
-    <section>
-      <div className="mb-5 flex items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold">Users</h2>
-          <p className="text-sm text-muted-foreground">
-            Manage user accounts and permissions
-          </p>
-        </div>
-        {canCreate && <AddUser />}
-      </div>
+    <section className="mt-6">
+      <AdminSectionHeader
+        title="Users"
+        description="Manage user accounts and permissions"
+        actions={canCreate ? <AddUser /> : undefined}
+      />
       <UsersTable />
     </section>
   )

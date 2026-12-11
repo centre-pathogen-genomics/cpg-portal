@@ -20,6 +20,7 @@ import {
   readSignupBlocklistOptions,
   readSignupBlocklistQueryKey,
 } from "@/client/@tanstack/react-query.gen"
+import { AdminSectionHeader } from "@/components/Admin/shared"
 import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -421,14 +422,10 @@ export default function SignupPatternPanel({
 
   return (
     <section>
-      <div className="mb-6">
-        <h2 className="text-xl font-semibold tracking-tight">
-          {config.heading}
-        </h2>
-        <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-          {config.description}
-        </p>
-      </div>
+      <AdminSectionHeader
+        title={config.heading}
+        description={config.description}
+      />
       {canCreate && <AddEntryForm config={config} />}
       {mode === "allow" ? (
         <AllowlistTable canDelete={canDelete} />
