@@ -16,6 +16,479 @@ export const AccountActivationSchema = {
     title: 'AccountActivation'
 } as const;
 
+export const AdminBreakdownItemSchema = {
+    properties: {
+        key: {
+            type: 'string',
+            title: 'Key'
+        },
+        label: {
+            type: 'string',
+            title: 'Label'
+        },
+        count: {
+            type: 'integer',
+            title: 'Count'
+        },
+        failed: {
+            type: 'integer',
+            title: 'Failed'
+        },
+        success_rate_percent: {
+            type: 'number',
+            title: 'Success Rate Percent'
+        },
+        average_duration_seconds: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Average Duration Seconds'
+        },
+        cpu_seconds: {
+            type: 'integer',
+            title: 'Cpu Seconds',
+            default: 0
+        }
+    },
+    type: 'object',
+    required: ['key', 'label', 'count', 'failed', 'success_rate_percent'],
+    title: 'AdminBreakdownItem'
+} as const;
+
+export const AdminRunBreakdownSchema = {
+    properties: {
+        group_by: {
+            type: 'string',
+            enum: ['owner', 'tool', 'status', 'day'],
+            title: 'Group By'
+        },
+        items: {
+            items: {
+                '$ref': '#/components/schemas/AdminBreakdownItem'
+            },
+            type: 'array',
+            title: 'Items'
+        }
+    },
+    type: 'object',
+    required: ['group_by', 'items'],
+    title: 'AdminRunBreakdown'
+} as const;
+
+export const AdminRunFactsSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Id'
+        },
+        name: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Name'
+        },
+        tool_name: {
+            type: 'string',
+            title: 'Tool Name'
+        },
+        tool_version: {
+            type: 'string',
+            title: 'Tool Version',
+            default: ''
+        },
+        owner_email: {
+            type: 'string',
+            title: 'Owner Email'
+        },
+        owner_name: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Owner Name'
+        },
+        status: {
+            '$ref': '#/components/schemas/RunStatus'
+        },
+        shared: {
+            type: 'boolean',
+            title: 'Shared',
+            default: false
+        },
+        created_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Created At'
+        },
+        started_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Started At'
+        },
+        finished_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Finished At'
+        },
+        duration_seconds: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Duration Seconds'
+        },
+        cpus: {
+            type: 'integer',
+            title: 'Cpus',
+            default: 1
+        },
+        tags: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Tags'
+        },
+        database_selections: {
+            items: {
+                additionalProperties: true,
+                type: 'object'
+            },
+            type: 'array',
+            title: 'Database Selections'
+        },
+        param_keys: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Param Keys'
+        },
+        n_input_files: {
+            type: 'integer',
+            title: 'N Input Files'
+        },
+        input_bytes: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Input Bytes'
+        },
+        input_file_types: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Input File Types'
+        },
+        input_files: {
+            items: {
+                '$ref': '#/components/schemas/AdminRunInput'
+            },
+            type: 'array',
+            title: 'Input Files'
+        }
+    },
+    type: 'object',
+    required: ['id', 'tool_name', 'owner_email', 'status', 'created_at', 'tags', 'database_selections', 'param_keys', 'n_input_files', 'input_bytes', 'input_file_types', 'input_files'],
+    title: 'AdminRunFacts'
+} as const;
+
+export const AdminRunInputSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        size: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Size'
+        },
+        file_type: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'File Type'
+        }
+    },
+    type: 'object',
+    required: ['id'],
+    title: 'AdminRunInput'
+} as const;
+
+export const AdminRunRowSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Id'
+        },
+        name: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Name'
+        },
+        tool_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Tool Id'
+        },
+        tool_name: {
+            type: 'string',
+            title: 'Tool Name'
+        },
+        tool_version: {
+            type: 'string',
+            title: 'Tool Version',
+            default: ''
+        },
+        owner_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Owner Id'
+        },
+        owner_email: {
+            type: 'string',
+            title: 'Owner Email'
+        },
+        owner_name: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Owner Name'
+        },
+        status: {
+            '$ref': '#/components/schemas/RunStatus'
+        },
+        shared: {
+            type: 'boolean',
+            title: 'Shared',
+            default: false
+        },
+        created_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Created At'
+        },
+        started_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Started At'
+        },
+        finished_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Finished At'
+        },
+        duration_seconds: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Duration Seconds'
+        },
+        cpus: {
+            type: 'integer',
+            title: 'Cpus',
+            default: 1
+        },
+        n_input_files: {
+            type: 'integer',
+            title: 'N Input Files',
+            default: 0
+        },
+        input_bytes: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Input Bytes'
+        },
+        input_file_types: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Input File Types',
+            default: []
+        }
+    },
+    type: 'object',
+    required: ['id', 'tool_id', 'tool_name', 'owner_id', 'owner_email', 'status', 'created_at'],
+    title: 'AdminRunRow'
+} as const;
+
+export const AdminRunsPageSchema = {
+    properties: {
+        data: {
+            items: {
+                '$ref': '#/components/schemas/AdminRunRow'
+            },
+            type: 'array',
+            title: 'Data'
+        },
+        count: {
+            type: 'integer',
+            title: 'Count'
+        },
+        summary: {
+            '$ref': '#/components/schemas/AdminRunsSummary'
+        }
+    },
+    type: 'object',
+    required: ['data', 'count', 'summary'],
+    title: 'AdminRunsPage'
+} as const;
+
+export const AdminRunsSummarySchema = {
+    properties: {
+        total: {
+            type: 'integer',
+            title: 'Total'
+        },
+        by_status: {
+            additionalProperties: {
+                type: 'integer'
+            },
+            type: 'object',
+            title: 'By Status'
+        },
+        success_rate_percent: {
+            type: 'number',
+            title: 'Success Rate Percent'
+        },
+        average_duration_seconds: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Average Duration Seconds'
+        },
+        p50_duration_seconds: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'P50 Duration Seconds'
+        },
+        p95_duration_seconds: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'P95 Duration Seconds'
+        },
+        cpu_seconds: {
+            type: 'integer',
+            title: 'Cpu Seconds',
+            default: 0
+        },
+        input_bytes: {
+            type: 'integer',
+            title: 'Input Bytes',
+            default: 0
+        }
+    },
+    type: 'object',
+    required: ['total', 'by_status', 'success_rate_percent'],
+    title: 'AdminRunsSummary'
+} as const;
+
 export const AppSettingPublicSchema = {
     properties: {
         llm_model: {
@@ -1643,6 +2116,11 @@ export const RecentRunSchema = {
             format: 'uuid',
             title: 'Id'
         },
+        owner_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Owner Id'
+        },
         name: {
             anyOf: [
                 {
@@ -1696,7 +2174,7 @@ export const RecentRunSchema = {
         }
     },
     type: 'object',
-    required: ['id', 'tool_name', 'owner_email', 'status', 'created_at'],
+    required: ['id', 'owner_id', 'tool_name', 'owner_email', 'status', 'created_at'],
     title: 'RecentRun'
 } as const;
 

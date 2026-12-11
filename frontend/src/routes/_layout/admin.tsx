@@ -1,31 +1,26 @@
-import {
-  createFileRoute,
-  Link,
-  Outlet,
-  redirect,
-} from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, redirect } from "@tanstack/react-router"
 
-import { UsersService } from "@/client";
-import { canAccessAdmin, visibleAdminSections } from "@/lib/admin";
+import { UsersService } from "@/client"
+import { canAccessAdmin, visibleAdminSections } from "@/lib/admin"
 
 export const Route = createFileRoute("/_layout/admin")({
   component: AdminLayout,
   beforeLoad: async () => {
-    const response = await UsersService.readUserMe({ throwOnError: true });
+    const response = await UsersService.readUserMe({ throwOnError: true })
     if (!canAccessAdmin(response.data)) {
-      throw redirect({ to: "/" });
+      throw redirect({ to: "/" })
     }
     // Children and the dashboard read this instead of fetching /users/me again.
-    return { adminUser: response.data };
+    return { adminUser: response.data }
   },
   head: () => ({
     meta: [{ title: "Admin Dashboard | CPG Portal" }],
   }),
-});
+})
 
 function AdminLayout() {
-  const { adminUser } = Route.useRouteContext();
-  const sections = visibleAdminSections(adminUser);
+  const { adminUser } = Route.useRouteContext()
+  const sections = visibleAdminSections(adminUser)
 
   return (
     <div className="w-full px-4 py-6 md:px-6 lg:px-8 xl:px-12">
@@ -48,5 +43,5 @@ function AdminLayout() {
       </nav>
       <Outlet />
     </div>
-  );
+  )
 }

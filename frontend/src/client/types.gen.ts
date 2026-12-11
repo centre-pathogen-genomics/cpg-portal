@@ -15,6 +15,287 @@ export type AccountActivation = {
 };
 
 /**
+ * AdminBreakdownItem
+ */
+export type AdminBreakdownItem = {
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Failed
+     */
+    failed: number;
+    /**
+     * Success Rate Percent
+     */
+    success_rate_percent: number;
+    /**
+     * Average Duration Seconds
+     */
+    average_duration_seconds?: number | null;
+    /**
+     * Cpu Seconds
+     */
+    cpu_seconds?: number;
+};
+
+/**
+ * AdminRunBreakdown
+ */
+export type AdminRunBreakdown = {
+    /**
+     * Group By
+     */
+    group_by: 'owner' | 'tool' | 'status' | 'day';
+    /**
+     * Items
+     */
+    items: Array<AdminBreakdownItem>;
+};
+
+/**
+ * AdminRunFacts
+ */
+export type AdminRunFacts = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Tool Name
+     */
+    tool_name: string;
+    /**
+     * Tool Version
+     */
+    tool_version?: string;
+    /**
+     * Owner Email
+     */
+    owner_email: string;
+    /**
+     * Owner Name
+     */
+    owner_name?: string | null;
+    status: RunStatus;
+    /**
+     * Shared
+     */
+    shared?: boolean;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Started At
+     */
+    started_at?: string | null;
+    /**
+     * Finished At
+     */
+    finished_at?: string | null;
+    /**
+     * Duration Seconds
+     */
+    duration_seconds?: number | null;
+    /**
+     * Cpus
+     */
+    cpus?: number;
+    /**
+     * Tags
+     */
+    tags: Array<string>;
+    /**
+     * Database Selections
+     */
+    database_selections: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Param Keys
+     */
+    param_keys: Array<string>;
+    /**
+     * N Input Files
+     */
+    n_input_files: number;
+    /**
+     * Input Bytes
+     */
+    input_bytes: number | null;
+    /**
+     * Input File Types
+     */
+    input_file_types: Array<string>;
+    /**
+     * Input Files
+     */
+    input_files: Array<AdminRunInput>;
+};
+
+/**
+ * AdminRunInput
+ */
+export type AdminRunInput = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Size
+     */
+    size?: number | null;
+    /**
+     * File Type
+     */
+    file_type?: string | null;
+};
+
+/**
+ * AdminRunRow
+ */
+export type AdminRunRow = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Tool Id
+     */
+    tool_id: string;
+    /**
+     * Tool Name
+     */
+    tool_name: string;
+    /**
+     * Tool Version
+     */
+    tool_version?: string;
+    /**
+     * Owner Id
+     */
+    owner_id: string;
+    /**
+     * Owner Email
+     */
+    owner_email: string;
+    /**
+     * Owner Name
+     */
+    owner_name?: string | null;
+    status: RunStatus;
+    /**
+     * Shared
+     */
+    shared?: boolean;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Started At
+     */
+    started_at?: string | null;
+    /**
+     * Finished At
+     */
+    finished_at?: string | null;
+    /**
+     * Duration Seconds
+     */
+    duration_seconds?: number | null;
+    /**
+     * Cpus
+     */
+    cpus?: number;
+    /**
+     * N Input Files
+     */
+    n_input_files?: number;
+    /**
+     * Input Bytes
+     */
+    input_bytes?: number | null;
+    /**
+     * Input File Types
+     */
+    input_file_types?: Array<string>;
+};
+
+/**
+ * AdminRunsPage
+ */
+export type AdminRunsPage = {
+    /**
+     * Data
+     */
+    data: Array<AdminRunRow>;
+    /**
+     * Count
+     */
+    count: number;
+    summary: AdminRunsSummary;
+};
+
+/**
+ * AdminRunsSummary
+ */
+export type AdminRunsSummary = {
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * By Status
+     */
+    by_status: {
+        [key: string]: number;
+    };
+    /**
+     * Success Rate Percent
+     */
+    success_rate_percent: number;
+    /**
+     * Average Duration Seconds
+     */
+    average_duration_seconds?: number | null;
+    /**
+     * P50 Duration Seconds
+     */
+    p50_duration_seconds?: number | null;
+    /**
+     * P95 Duration Seconds
+     */
+    p95_duration_seconds?: number | null;
+    /**
+     * Cpu Seconds
+     */
+    cpu_seconds?: number;
+    /**
+     * Input Bytes
+     */
+    input_bytes?: number;
+};
+
+/**
  * AppSettingPublic
  */
 export type AppSettingPublic = {
@@ -957,6 +1238,10 @@ export type RecentRun = {
      * Id
      */
     id: string;
+    /**
+     * Owner Id
+     */
+    owner_id: string;
     /**
      * Name
      */
@@ -5462,6 +5747,156 @@ export type AdminResumeQueueResponses = {
 };
 
 export type AdminResumeQueueResponse = AdminResumeQueueResponses[keyof AdminResumeQueueResponses];
+
+export type AdminReadAdminRunsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Start
+         */
+        start?: string | null;
+        /**
+         * End
+         */
+        end?: string | null;
+        /**
+         * Owner Id
+         */
+        owner_id?: string | null;
+        /**
+         * Tool Name
+         */
+        tool_name?: string | null;
+        /**
+         * Statuses
+         */
+        statuses?: Array<RunStatus> | null;
+        /**
+         * Name
+         */
+        name?: string | null;
+        /**
+         * Order By
+         */
+        order_by?: string;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/admin/runs/';
+};
+
+export type AdminReadAdminRunsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminReadAdminRunsError = AdminReadAdminRunsErrors[keyof AdminReadAdminRunsErrors];
+
+export type AdminReadAdminRunsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminRunsPage;
+};
+
+export type AdminReadAdminRunsResponse = AdminReadAdminRunsResponses[keyof AdminReadAdminRunsResponses];
+
+export type AdminReadAdminRunBreakdownData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Group By
+         */
+        group_by?: 'owner' | 'tool' | 'status' | 'day';
+        /**
+         * Start
+         */
+        start?: string | null;
+        /**
+         * End
+         */
+        end?: string | null;
+        /**
+         * Owner Id
+         */
+        owner_id?: string | null;
+        /**
+         * Tool Name
+         */
+        tool_name?: string | null;
+        /**
+         * Statuses
+         */
+        statuses?: Array<RunStatus> | null;
+        /**
+         * Name
+         */
+        name?: string | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/admin/runs/breakdown';
+};
+
+export type AdminReadAdminRunBreakdownErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminReadAdminRunBreakdownError = AdminReadAdminRunBreakdownErrors[keyof AdminReadAdminRunBreakdownErrors];
+
+export type AdminReadAdminRunBreakdownResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminRunBreakdown;
+};
+
+export type AdminReadAdminRunBreakdownResponse = AdminReadAdminRunBreakdownResponses[keyof AdminReadAdminRunBreakdownResponses];
+
+export type AdminReadAdminRunFactsData = {
+    body?: never;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/runs/{run_id}/facts';
+};
+
+export type AdminReadAdminRunFactsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminReadAdminRunFactsError = AdminReadAdminRunFactsErrors[keyof AdminReadAdminRunFactsErrors];
+
+export type AdminReadAdminRunFactsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminRunFacts;
+};
+
+export type AdminReadAdminRunFactsResponse = AdminReadAdminRunFactsResponses[keyof AdminReadAdminRunFactsResponses];
 
 export type RbacReadPermissionsData = {
     body?: never;

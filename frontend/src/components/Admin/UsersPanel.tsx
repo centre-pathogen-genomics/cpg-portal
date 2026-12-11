@@ -3,7 +3,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query"
-import { getRouteApi } from "@tanstack/react-router"
+import { getRouteApi, Link } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
 import { Eye, MoreVertical, Search, Trash2 } from "lucide-react"
 import { Suspense, useCallback, useMemo, useState } from "react"
@@ -20,8 +20,6 @@ import {
   type UserTableData,
   userStatus,
 } from "@/components/Admin/columns"
-import DetailPanel from "@/components/Admin/DetailPanel"
-import type { DrilldownSelection } from "@/components/Admin/shared"
 import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog"
 import { DataTable } from "@/components/Common/DataTable"
 import PendingUsers from "@/components/Pending/PendingUsers"
@@ -33,13 +31,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
 import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
 import { hasPermission } from "@/lib/permissions"
@@ -59,17 +50,12 @@ export const USER_STATUS_FILTERS = [
 ] as const
 export type UserStatusFilter = (typeof USER_STATUS_FILTERS)[number]
 
-const usersRoute = getRouteApi("/_layout/admin/users")
+const usersRoute = getRouteApi("/_layout/admin/users/")
 
-function UsersTableContent({
-  onSelectUser,
-}: {
-  onSelectUser: (user: UserPublic) => void
-}) {
+function UsersTableContent() {
   const { user: currentUser } = useAuth()
   const queryClient = useQueryClient()
   const showToast = useCustomToast()
-  const canStats = hasPermission(currentUser, "stats:read")
   const canDelete = hasPermission(currentUser, "users:delete")
   const [search, setSearch] = useState("")
   const { status: initialStatus } = usersRoute.useSearch()
@@ -148,27 +134,26 @@ function UsersTableContent({
     bulkDeleteMutation.mutate(deletableVisibleUsers)
   }
   const tableColumns = useMemo<ColumnDef<UserTableData>[]>(() => {
-    if (!canStats) return columns
     return [
       ...columns,
       {
-        id: "stats",
+        id: "view",
         enableSorting: false,
-        header: () => <span className="sr-only">Stats</span>,
+        header: () => <span className="sr-only">View</span>,
         cell: ({ row }) => (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onSelectUser(row.original)}
-          >
-            <Eye />
-            Stats
+          <Button variant="outline" size="sm" asChild>
+            <Link
+              to="/admin/users/$userId"
+              params={{ userId: row.original.id }}
+            >
+              <Eye />
+              View
+            </Link>
           </Button>
         ),
       },
     ]
-  }, [canStats, onSelectUser])
+  }, [])
   return (
     <>
       <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -245,60 +230,30 @@ function UsersTableContent({
   )
 }
 
-function UsersTable({
-  onSelectUser,
-}: {
-  onSelectUser: (user: UserPublic) => void
-}) {
+function UsersTable() {
   return (
     <Suspense fallback={<PendingUsers />}>
-      <UsersTableContent onSelectUser={onSelectUser} />
+      <UsersTableContent />
     </Suspense>
   )
 }
 
 export default function UsersPanel() {
   const { user } = useAuth()
-  const [selection, setSelection] = useState<DrilldownSelection | null>(null)
   const canCreate = hasPermission(user, "users:create")
 
   return (
-    <>
-      <section>
-        <div className="mb-5 flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-bold">Users</h2>
-            <p className="text-sm text-muted-foreground">
-              Manage user accounts and permissions
-            </p>
-          </div>
-          {canCreate && <AddUser />}
+    <section>
+      <div className="mb-5 flex items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold">Users</h2>
+          <p className="text-sm text-muted-foreground">
+            Manage user accounts and permissions
+          </p>
         </div>
-        <UsersTable
-          onSelectUser={(user) =>
-            setSelection({
-              type: "user",
-              id: user.id,
-              label: user.full_name || user.email,
-            })
-          }
-        />
-      </section>
-
-      <Sheet
-        open={selection !== null}
-        onOpenChange={(open) => {
-          if (!open) setSelection(null)
-        }}
-      >
-        <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>{selection?.label}</SheetTitle>
-            <SheetDescription>User analytics</SheetDescription>
-          </SheetHeader>
-          <DetailPanel selection={selection} startDate="" endDate="" />
-        </SheetContent>
-      </Sheet>
-    </>
+        {canCreate && <AddUser />}
+      </div>
+      <UsersTable />
+    </section>
   )
 }

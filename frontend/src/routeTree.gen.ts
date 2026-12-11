@@ -32,8 +32,11 @@ import { Route as LayoutRunsRunidRouteImport } from './routes/_layout/runs/$runi
 import { Route as LayoutFilesFileIdRouteImport } from './routes/_layout/files/$fileId'
 import { Route as LayoutAdminUsersRouteImport } from './routes/_layout/admin.users'
 import { Route as LayoutAdminSignupRouteImport } from './routes/_layout/admin.signup'
+import { Route as LayoutAdminRunsRouteImport } from './routes/_layout/admin.runs'
 import { Route as LayoutAdminOperationsRouteImport } from './routes/_layout/admin.operations'
+import { Route as LayoutAdminUsersIndexRouteImport } from './routes/_layout/admin.users.index'
 import { Route as LayoutToolsNameEditRouteImport } from './routes/_layout/tools/$name_.edit'
+import { Route as LayoutAdminUsersUserIdRouteImport } from './routes/_layout/admin.users.$userId'
 import { Route as LayoutAdminSignupBlocklistRouteImport } from './routes/_layout/admin.signup.blocklist'
 import { Route as LayoutAdminSignupAllowlistRouteImport } from './routes/_layout/admin.signup.allowlist'
 
@@ -151,15 +154,30 @@ const LayoutAdminSignupRoute = LayoutAdminSignupRouteImport.update({
   path: '/signup',
   getParentRoute: () => LayoutAdminRoute,
 } as any)
+const LayoutAdminRunsRoute = LayoutAdminRunsRouteImport.update({
+  id: '/runs',
+  path: '/runs',
+  getParentRoute: () => LayoutAdminRoute,
+} as any)
 const LayoutAdminOperationsRoute = LayoutAdminOperationsRouteImport.update({
   id: '/operations',
   path: '/operations',
   getParentRoute: () => LayoutAdminRoute,
 } as any)
+const LayoutAdminUsersIndexRoute = LayoutAdminUsersIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => LayoutAdminUsersRoute,
+} as any)
 const LayoutToolsNameEditRoute = LayoutToolsNameEditRouteImport.update({
   id: '/tools/$name_/edit',
   path: '/tools/$name/edit',
   getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutAdminUsersUserIdRoute = LayoutAdminUsersUserIdRouteImport.update({
+  id: '/$userId',
+  path: '/$userId',
+  getParentRoute: () => LayoutAdminUsersRoute,
 } as any)
 const LayoutAdminSignupBlocklistRoute =
   LayoutAdminSignupBlocklistRouteImport.update({
@@ -189,8 +207,9 @@ export interface FileRoutesByFullPath {
   '/rbac': typeof LayoutRbacRoute
   '/settings': typeof LayoutSettingsRoute
   '/admin/operations': typeof LayoutAdminOperationsRoute
+  '/admin/runs': typeof LayoutAdminRunsRoute
   '/admin/signup': typeof LayoutAdminSignupRouteWithChildren
-  '/admin/users': typeof LayoutAdminUsersRoute
+  '/admin/users': typeof LayoutAdminUsersRouteWithChildren
   '/files/$fileId': typeof LayoutFilesFileIdRoute
   '/runs/$runid': typeof LayoutRunsRunidRoute
   '/search/$query': typeof LayoutSearchQueryRoute
@@ -200,7 +219,9 @@ export interface FileRoutesByFullPath {
   '/runs/': typeof LayoutRunsIndexRoute
   '/admin/signup/allowlist': typeof LayoutAdminSignupAllowlistRoute
   '/admin/signup/blocklist': typeof LayoutAdminSignupBlocklistRoute
+  '/admin/users/$userId': typeof LayoutAdminUsersUserIdRoute
   '/tools/$name/edit': typeof LayoutToolsNameEditRoute
+  '/admin/users/': typeof LayoutAdminUsersIndexRoute
 }
 export interface FileRoutesByTo {
   '/about': typeof AboutRoute
@@ -216,8 +237,8 @@ export interface FileRoutesByTo {
   '/settings': typeof LayoutSettingsRoute
   '/': typeof LayoutIndexRoute
   '/admin/operations': typeof LayoutAdminOperationsRoute
+  '/admin/runs': typeof LayoutAdminRunsRoute
   '/admin/signup': typeof LayoutAdminSignupRouteWithChildren
-  '/admin/users': typeof LayoutAdminUsersRoute
   '/files/$fileId': typeof LayoutFilesFileIdRoute
   '/runs/$runid': typeof LayoutRunsRunidRoute
   '/search/$query': typeof LayoutSearchQueryRoute
@@ -227,7 +248,9 @@ export interface FileRoutesByTo {
   '/runs': typeof LayoutRunsIndexRoute
   '/admin/signup/allowlist': typeof LayoutAdminSignupAllowlistRoute
   '/admin/signup/blocklist': typeof LayoutAdminSignupBlocklistRoute
+  '/admin/users/$userId': typeof LayoutAdminUsersUserIdRoute
   '/tools/$name/edit': typeof LayoutToolsNameEditRoute
+  '/admin/users': typeof LayoutAdminUsersIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -246,8 +269,9 @@ export interface FileRoutesById {
   '/_layout/settings': typeof LayoutSettingsRoute
   '/_layout/': typeof LayoutIndexRoute
   '/_layout/admin/operations': typeof LayoutAdminOperationsRoute
+  '/_layout/admin/runs': typeof LayoutAdminRunsRoute
   '/_layout/admin/signup': typeof LayoutAdminSignupRouteWithChildren
-  '/_layout/admin/users': typeof LayoutAdminUsersRoute
+  '/_layout/admin/users': typeof LayoutAdminUsersRouteWithChildren
   '/_layout/files/$fileId': typeof LayoutFilesFileIdRoute
   '/_layout/runs/$runid': typeof LayoutRunsRunidRoute
   '/_layout/search/$query': typeof LayoutSearchQueryRoute
@@ -257,7 +281,9 @@ export interface FileRoutesById {
   '/_layout/runs/': typeof LayoutRunsIndexRoute
   '/_layout/admin/signup/allowlist': typeof LayoutAdminSignupAllowlistRoute
   '/_layout/admin/signup/blocklist': typeof LayoutAdminSignupBlocklistRoute
+  '/_layout/admin/users/$userId': typeof LayoutAdminUsersUserIdRoute
   '/_layout/tools/$name_/edit': typeof LayoutToolsNameEditRoute
+  '/_layout/admin/users/': typeof LayoutAdminUsersIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -276,6 +302,7 @@ export interface FileRouteTypes {
     | '/rbac'
     | '/settings'
     | '/admin/operations'
+    | '/admin/runs'
     | '/admin/signup'
     | '/admin/users'
     | '/files/$fileId'
@@ -287,7 +314,9 @@ export interface FileRouteTypes {
     | '/runs/'
     | '/admin/signup/allowlist'
     | '/admin/signup/blocklist'
+    | '/admin/users/$userId'
     | '/tools/$name/edit'
+    | '/admin/users/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/about'
@@ -303,8 +332,8 @@ export interface FileRouteTypes {
     | '/settings'
     | '/'
     | '/admin/operations'
+    | '/admin/runs'
     | '/admin/signup'
-    | '/admin/users'
     | '/files/$fileId'
     | '/runs/$runid'
     | '/search/$query'
@@ -314,7 +343,9 @@ export interface FileRouteTypes {
     | '/runs'
     | '/admin/signup/allowlist'
     | '/admin/signup/blocklist'
+    | '/admin/users/$userId'
     | '/tools/$name/edit'
+    | '/admin/users'
   id:
     | '__root__'
     | '/_layout'
@@ -332,6 +363,7 @@ export interface FileRouteTypes {
     | '/_layout/settings'
     | '/_layout/'
     | '/_layout/admin/operations'
+    | '/_layout/admin/runs'
     | '/_layout/admin/signup'
     | '/_layout/admin/users'
     | '/_layout/files/$fileId'
@@ -343,7 +375,9 @@ export interface FileRouteTypes {
     | '/_layout/runs/'
     | '/_layout/admin/signup/allowlist'
     | '/_layout/admin/signup/blocklist'
+    | '/_layout/admin/users/$userId'
     | '/_layout/tools/$name_/edit'
+    | '/_layout/admin/users/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -522,6 +556,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutAdminSignupRouteImport
       parentRoute: typeof LayoutAdminRoute
     }
+    '/_layout/admin/runs': {
+      id: '/_layout/admin/runs'
+      path: '/runs'
+      fullPath: '/admin/runs'
+      preLoaderRoute: typeof LayoutAdminRunsRouteImport
+      parentRoute: typeof LayoutAdminRoute
+    }
     '/_layout/admin/operations': {
       id: '/_layout/admin/operations'
       path: '/operations'
@@ -529,12 +570,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutAdminOperationsRouteImport
       parentRoute: typeof LayoutAdminRoute
     }
+    '/_layout/admin/users/': {
+      id: '/_layout/admin/users/'
+      path: '/'
+      fullPath: '/admin/users/'
+      preLoaderRoute: typeof LayoutAdminUsersIndexRouteImport
+      parentRoute: typeof LayoutAdminUsersRoute
+    }
     '/_layout/tools/$name_/edit': {
       id: '/_layout/tools/$name_/edit'
       path: '/tools/$name/edit'
       fullPath: '/tools/$name/edit'
       preLoaderRoute: typeof LayoutToolsNameEditRouteImport
       parentRoute: typeof LayoutRoute
+    }
+    '/_layout/admin/users/$userId': {
+      id: '/_layout/admin/users/$userId'
+      path: '/$userId'
+      fullPath: '/admin/users/$userId'
+      preLoaderRoute: typeof LayoutAdminUsersUserIdRouteImport
+      parentRoute: typeof LayoutAdminUsersRoute
     }
     '/_layout/admin/signup/blocklist': {
       id: '/_layout/admin/signup/blocklist'
@@ -566,17 +621,32 @@ const LayoutAdminSignupRouteChildren: LayoutAdminSignupRouteChildren = {
 const LayoutAdminSignupRouteWithChildren =
   LayoutAdminSignupRoute._addFileChildren(LayoutAdminSignupRouteChildren)
 
+interface LayoutAdminUsersRouteChildren {
+  LayoutAdminUsersUserIdRoute: typeof LayoutAdminUsersUserIdRoute
+  LayoutAdminUsersIndexRoute: typeof LayoutAdminUsersIndexRoute
+}
+
+const LayoutAdminUsersRouteChildren: LayoutAdminUsersRouteChildren = {
+  LayoutAdminUsersUserIdRoute: LayoutAdminUsersUserIdRoute,
+  LayoutAdminUsersIndexRoute: LayoutAdminUsersIndexRoute,
+}
+
+const LayoutAdminUsersRouteWithChildren =
+  LayoutAdminUsersRoute._addFileChildren(LayoutAdminUsersRouteChildren)
+
 interface LayoutAdminRouteChildren {
   LayoutAdminOperationsRoute: typeof LayoutAdminOperationsRoute
+  LayoutAdminRunsRoute: typeof LayoutAdminRunsRoute
   LayoutAdminSignupRoute: typeof LayoutAdminSignupRouteWithChildren
-  LayoutAdminUsersRoute: typeof LayoutAdminUsersRoute
+  LayoutAdminUsersRoute: typeof LayoutAdminUsersRouteWithChildren
   LayoutAdminIndexRoute: typeof LayoutAdminIndexRoute
 }
 
 const LayoutAdminRouteChildren: LayoutAdminRouteChildren = {
   LayoutAdminOperationsRoute: LayoutAdminOperationsRoute,
+  LayoutAdminRunsRoute: LayoutAdminRunsRoute,
   LayoutAdminSignupRoute: LayoutAdminSignupRouteWithChildren,
-  LayoutAdminUsersRoute: LayoutAdminUsersRoute,
+  LayoutAdminUsersRoute: LayoutAdminUsersRouteWithChildren,
   LayoutAdminIndexRoute: LayoutAdminIndexRoute,
 }
 

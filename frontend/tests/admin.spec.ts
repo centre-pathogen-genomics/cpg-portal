@@ -12,7 +12,7 @@ test("Admin dashboard shows every section a superuser can open", async ({
   await expect(
     page.getByRole("heading", { name: "Admin", exact: true }),
   ).toBeVisible()
-  for (const section of ["Overview", "Users", "Signup", "Operations"]) {
+  for (const section of ["Overview", "Runs", "Users", "Signup", "Operations"]) {
     await expect(page.getByRole("link", { name: section })).toBeVisible()
   }
   await expect(page.getByText("Total Runs").first()).toBeVisible()
@@ -98,13 +98,27 @@ test("Admin can drain and resume the queue", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Drain" })).toBeVisible()
 })
 
-test("Admin can open a user stats drilldown", async ({ page }) => {
+test("Admin can open a user detail page", async ({ page }) => {
   await page.goto("/admin/users")
 
-  await page.getByRole("button", { name: "Stats" }).first().click()
+  await page.getByRole("link", { name: "View" }).first().click()
 
-  await expect(page.getByText("User analytics")).toBeVisible()
-  await expect(page.getByRole("heading", { name: "Recent Runs" })).toBeVisible()
+  await expect(page).toHaveURL(/\/admin\/users\/[0-9a-f-]+$/)
+  await expect(page.getByText("Account", { exact: true })).toBeVisible()
+  await expect(page.getByText("Usage", { exact: true })).toBeVisible()
+})
+
+test("Admin run ledger shows filters, summary and breakdown", async ({
+  page,
+}) => {
+  await page.goto("/admin/runs")
+
+  await expect(page.getByRole("heading", { name: "Runs" })).toBeVisible()
+  await expect(page.getByLabel("Start")).toBeVisible()
+  await expect(page.getByLabel("Status")).toBeVisible()
+  await expect(page.getByLabel("Tool")).toBeVisible()
+  await expect(page.getByText("Breakdown", { exact: true })).toBeVisible()
+  await expect(page.getByText("Duration p95", { exact: true })).toBeVisible()
 })
 
 test.describe("Admin user management", () => {
@@ -340,12 +354,16 @@ test.describe("Admin page access control", () => {
       page.getByRole("heading", { name: "Admin", exact: true }),
     ).toBeVisible()
     await expect(page.getByRole("link", { name: "Users" })).not.toBeVisible()
+    await expect(page.getByRole("link", { name: "Runs" })).not.toBeVisible()
     await expect(
       page.getByRole("link", { name: "Operations" }),
     ).not.toBeVisible()
     await expect(page.getByText("Total Runs").first()).toBeVisible()
 
     await page.goto("/admin/users")
+    await expect(page).toHaveURL(/\/admin$/)
+
+    await page.goto("/admin/runs")
     await expect(page).toHaveURL(/\/admin$/)
 
     await page.goto("/admin/operations")

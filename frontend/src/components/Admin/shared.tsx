@@ -109,10 +109,6 @@ export function formatBytes(bytes: number) {
   return `${(bytes / 1024 ** unit).toFixed(2)} ${units[unit]}`
 }
 
-export type DrilldownSelection =
-  | { type: "user"; id: string; label: string }
-  | { type: "tool"; id: string; label: string }
-
 export type QuickDateFilter = "today" | "7d" | "30d" | "90d" | "all" | "custom"
 
 export const quickDateFilters: Array<{

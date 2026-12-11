@@ -195,3 +195,24 @@ Returns a condensed summary of key system statistics for admin dashboard widgets
 - **Permission Checked**: Both endpoints require `stats:read`; a role or a
   direct grant can provide it (403 error without it)
 - **Admin Panel Focused**: Designed specifically for administrative monitoring and management
+
+## Run ledger (admin)
+
+The row-level view behind the dashboard aggregates. All three endpoints require
+the separate `runs:read_all` permission — `stats:read` alone does **not** open
+them, so a dashboard viewer cannot browse every user's runs.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/admin/runs/` | Paged rows with filters `start`, `end`, `owner_id`, `tool_name`, `statuses`, `name`, `order_by`, `skip`, `limit`, plus a summary (counts by status, success rate, average/p50/p95 duration, CPU seconds, recorded input bytes) over the same filters. |
+| `GET /api/v1/admin/runs/breakdown` | The same filters grouped by `owner`, `tool`, `status` or `day`; each item carries count, failures, success rate and CPU seconds. |
+| `GET /api/v1/admin/runs/{run_id}/facts` | One run's names, timings, sizes, parameter **keys**, database selections and the input-file snapshot from `run_record`. |
+
+Facts deliberately exclude parameter values, stdout, the command, notes,
+metrics and output files. Opening `/runs/{id}` and its logs remains
+owner-or-shared; the ledger never grants owners' mutations (cancel, rename,
+share, delete) to its viewers.
+
+Input metadata is written to `run_record` when a run finishes; in-flight rows
+show no input snapshot. Indexes on `run(created_at)`, `(owner_id, created_at)`,
+`(tool_id, created_at)` and `(status, created_at)` back the filters.

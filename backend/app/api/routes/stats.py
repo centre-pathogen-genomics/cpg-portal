@@ -39,6 +39,7 @@ class UserUsage(SQLModel):
 
 class RecentRun(SQLModel):
     id: uuid.UUID
+    owner_id: uuid.UUID
     name: str | None = None
     tool_name: str
     owner_email: str
@@ -440,6 +441,7 @@ def _recent_runs(
     return [
         RecentRun(
             id=run.id,
+            owner_id=run.owner_id,
             name=run.name,
             tool_name=tool_name,
             owner_email=owner_email,

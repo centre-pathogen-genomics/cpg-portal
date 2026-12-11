@@ -10,17 +10,15 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 
-import type { SystemStats, ToolMinimalPublic } from "@/client"
+import type { SystemStats } from "@/client"
 import {
   getSystemStatsOptions,
   readQueueStatusOptions,
   readToolsOptions,
   readUsersOptions,
 } from "@/client/@tanstack/react-query.gen"
-import DetailPanel from "@/components/Admin/DetailPanel"
 import {
   buildStatsQuery,
-  type DrilldownSelection,
   formatBytes,
   formatDateTime,
   formatDateTimeLocal,
@@ -35,23 +33,25 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
 import { visibleAdminSections } from "@/lib/admin"
 import { hasPermission } from "@/lib/permissions"
 
 const adminRoute = getRouteApi("/_layout/admin")
 
 const SECTION_COPY: Record<string, string> = {
+  runs: "Filter every user's runs by status, tool, user and date.",
   users: "Approve accounts, edit quotas and remove users.",
   signup: "Decide which addresses may register without approval.",
   operations: "Run queue, tool creation, LLM settings and shared databases.",
 }
+
+const RUN_STATUS_ROWS = [
+  { status: "completed", label: "Completed", colorClassName: "bg-emerald-500" },
+  { status: "running", label: "Running", colorClassName: "bg-blue-500" },
+  { status: "pending", label: "Pending", colorClassName: "bg-amber-400" },
+  { status: "failed", label: "Failed", colorClassName: "bg-red-500" },
+  { status: "cancelled", label: "Cancelled", colorClassName: "bg-slate-500" },
+] as const
 
 function QueueSnapshot() {
   const { data, isLoading } = useQuery({
@@ -134,11 +134,11 @@ export default function Overview() {
   const [startDate, setStartDate] = useState("")
   const [endDate, setEndDate] = useState("")
   const [quickDateFilter, setQuickDateFilter] = useState<QuickDateFilter>("all")
-  const [selection, setSelection] = useState<DrilldownSelection | null>(null)
 
   const canViewStats = hasPermission(user, "stats:read")
   const canViewQueue = hasPermission(user, "admin:read")
   const canListUsers = hasPermission(user, "users:list")
+  const canViewRuns = hasPermission(user, "runs:read_all")
   const otherSections = visibleAdminSections(user).filter(
     (section) => section.id !== "overview",
   )
@@ -157,7 +157,6 @@ export default function Overview() {
     ...readToolsOptions({ query: { skip: 0, limit: 1000 } }),
     enabled: canViewStats,
   })
-
   if (error) {
     return (
       <div className="mt-6 border border-destructive bg-destructive/10 p-4 text-destructive">
@@ -179,9 +178,11 @@ export default function Overview() {
   )
   const popularTools = data?.tools.most_popular ?? []
   const recentRuns = data?.recent_runs ?? []
-  const toolsByName = new Map(
-    (tools?.data ?? []).map((tool: ToolMinimalPublic) => [tool.name, tool]),
-  )
+  const visibleToolNames = new Set((tools?.data ?? []).map((tool) => tool.name))
+  const rangeSearch = {
+    start: startDate || undefined,
+    end: endDate || undefined,
+  }
   const applyQuickDateFilter = (filter: QuickDateFilter) => {
     setQuickDateFilter(filter)
     if (filter === "all" || filter === "custom") {
@@ -259,15 +260,29 @@ export default function Overview() {
             isLoading ? "animate-pulse" : ""
           }`}
         >
-          <MetricCard
-            title="Total Users"
-            value={data?.users.total ?? 0}
-            subtitle={`${data?.users.active ?? 0} active · ${
-              data?.users.pending ?? 0
-            } awaiting approval`}
-            icon={Users}
-            iconClassName="text-blue-500"
-          />
+          {canListUsers ? (
+            <Link to="/admin/users">
+              <MetricCard
+                title="Total Users"
+                value={data?.users.total ?? 0}
+                subtitle={`${data?.users.active ?? 0} active · ${
+                  data?.users.pending ?? 0
+                } awaiting approval`}
+                icon={Users}
+                iconClassName="text-blue-500"
+              />
+            </Link>
+          ) : (
+            <MetricCard
+              title="Total Users"
+              value={data?.users.total ?? 0}
+              subtitle={`${data?.users.active ?? 0} active · ${
+                data?.users.pending ?? 0
+              } awaiting approval`}
+              icon={Users}
+              iconClassName="text-blue-500"
+            />
+          )}
           <MetricCard
             title="Total Files"
             value={data?.files.total ?? 0}
@@ -275,13 +290,25 @@ export default function Overview() {
             icon={Database}
             iconClassName="text-emerald-500"
           />
-          <MetricCard
-            title="Total Runs"
-            value={runTotal}
-            subtitle={`${data?.runs.currently_running ?? 0} running`}
-            icon={Activity}
-            iconClassName="text-violet-500"
-          />
+          {canViewRuns ? (
+            <Link to="/admin/runs" search={rangeSearch}>
+              <MetricCard
+                title="Total Runs"
+                value={runTotal}
+                subtitle={`${data?.runs.currently_running ?? 0} running`}
+                icon={Activity}
+                iconClassName="text-violet-500"
+              />
+            </Link>
+          ) : (
+            <MetricCard
+              title="Total Runs"
+              value={runTotal}
+              subtitle={`${data?.runs.currently_running ?? 0} running`}
+              icon={Activity}
+              iconClassName="text-violet-500"
+            />
+          )}
           <MetricCard
             title="Tools Available"
             value={data?.tools.enabled ?? 0}
@@ -317,6 +344,9 @@ export default function Overview() {
                   <h3 className="text-lg font-semibold">{section.label}</h3>
                   {section.id === "users" && (
                     <Users className="text-blue-500" />
+                  )}
+                  {section.id === "runs" && (
+                    <Activity className="text-violet-500" />
                   )}
                   {section.id === "signup" && (
                     <ShieldCheck className="text-emerald-500" />
@@ -370,36 +400,29 @@ export default function Overview() {
 
             <StatsPanel title="Run Status Distribution">
               <div className="space-y-4">
-                <ProgressRow
-                  label="Completed"
-                  count={runStatuses.completed ?? 0}
-                  total={runTotal}
-                  colorClassName="bg-emerald-500"
-                />
-                <ProgressRow
-                  label="Running"
-                  count={runStatuses.running ?? 0}
-                  total={runTotal}
-                  colorClassName="bg-blue-500"
-                />
-                <ProgressRow
-                  label="Pending"
-                  count={runStatuses.pending ?? 0}
-                  total={runTotal}
-                  colorClassName="bg-amber-400"
-                />
-                <ProgressRow
-                  label="Failed"
-                  count={runStatuses.failed ?? 0}
-                  total={runTotal}
-                  colorClassName="bg-red-500"
-                />
-                <ProgressRow
-                  label="Cancelled"
-                  count={runStatuses.cancelled ?? 0}
-                  total={runTotal}
-                  colorClassName="bg-slate-500"
-                />
+                {RUN_STATUS_ROWS.map((row) => {
+                  const item = (
+                    <ProgressRow
+                      key={row.status}
+                      label={row.label}
+                      count={runStatuses[row.status] ?? 0}
+                      total={runTotal}
+                      colorClassName={row.colorClassName}
+                    />
+                  )
+                  return canViewRuns ? (
+                    <Link
+                      key={row.status}
+                      to="/admin/runs"
+                      search={{ ...rangeSearch, status: row.status }}
+                      className="block hover:opacity-80"
+                    >
+                      {item}
+                    </Link>
+                  ) : (
+                    <div key={row.status}>{item}</div>
+                  )
+                })}
                 <div className="flex justify-between pt-2 text-sm text-muted-foreground">
                   <span>Success Rate</span>
                   <Badge className="rounded bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
@@ -453,26 +476,36 @@ export default function Overview() {
             <StatsPanel title="Most Popular Tools">
               <div className="space-y-3">
                 {popularTools.slice(0, 5).map((tool) => (
-                  <button
-                    type="button"
+                  <div
                     key={tool.name}
-                    className="flex w-full items-center justify-between gap-4 text-left text-sm"
-                    onClick={() => {
-                      const selectedTool = toolsByName.get(tool.name)
-                      if (!selectedTool) return
-                      setSelection({
-                        type: "tool",
-                        id: selectedTool.id,
-                        label: selectedTool.name,
-                      })
-                    }}
-                    disabled={!toolsByName.has(tool.name)}
+                    className="flex w-full items-center justify-between gap-4 text-sm"
                   >
-                    <span>{tool.name}</span>
-                    <Badge className="rounded bg-sky-100 text-sky-800 hover:bg-sky-100">
-                      {tool.count} runs
-                    </Badge>
-                  </button>
+                    {visibleToolNames.has(tool.name) ? (
+                      <Link
+                        to="/tools/$name"
+                        params={{ name: tool.name }}
+                        className="truncate hover:underline"
+                      >
+                        {tool.name}
+                      </Link>
+                    ) : (
+                      <span className="truncate">{tool.name}</span>
+                    )}
+                    {canViewRuns ? (
+                      <Link
+                        to="/admin/runs"
+                        search={{ ...rangeSearch, tool: tool.name }}
+                      >
+                        <Badge className="rounded bg-sky-100 text-sky-800 hover:bg-sky-100">
+                          {tool.count} runs
+                        </Badge>
+                      </Link>
+                    ) : (
+                      <Badge className="rounded bg-sky-100 text-sky-800 hover:bg-sky-100">
+                        {tool.count} runs
+                      </Badge>
+                    )}
+                  </div>
                 ))}
                 {popularTools.length === 0 && (
                   <p className="text-sm text-muted-foreground">
@@ -513,12 +546,33 @@ export default function Overview() {
                     className="flex items-start justify-between gap-3 border-b py-2 text-sm last:border-b-0"
                   >
                     <div className="min-w-0">
-                      <p className="truncate font-medium">
-                        {run.name || run.tool_name}
-                      </p>
+                      {canViewRuns ? (
+                        <Link
+                          to="/admin/runs"
+                          search={{ run: run.id }}
+                          className="block truncate font-medium hover:underline"
+                        >
+                          {run.name || run.tool_name}
+                        </Link>
+                      ) : (
+                        <p className="truncate font-medium">
+                          {run.name || run.tool_name}
+                        </p>
+                      )}
                       <p className="truncate text-muted-foreground">
-                        {run.tool_name} · {run.owner_email} ·{" "}
-                        {formatDateTime(run.created_at)}
+                        {run.tool_name} ·{" "}
+                        {canListUsers ? (
+                          <Link
+                            to="/admin/users/$userId"
+                            params={{ userId: run.owner_id }}
+                            className="hover:underline"
+                          >
+                            {run.owner_email}
+                          </Link>
+                        ) : (
+                          run.owner_email
+                        )}{" "}
+                        · {formatDateTime(run.created_at)}
                       </p>
                     </div>
                     <Badge variant="secondary" className="rounded">
@@ -536,25 +590,6 @@ export default function Overview() {
           </div>
         </>
       )}
-
-      <Sheet
-        open={selection !== null}
-        onOpenChange={(open) => {
-          if (!open) setSelection(null)
-        }}
-      >
-        <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>{selection?.label}</SheetTitle>
-            <SheetDescription>Tool analytics</SheetDescription>
-          </SheetHeader>
-          <DetailPanel
-            selection={selection}
-            startDate={startDate}
-            endDate={endDate}
-          />
-        </SheetContent>
-      </Sheet>
     </>
   )
 }

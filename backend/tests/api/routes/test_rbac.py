@@ -206,6 +206,41 @@ def test_stats_read_opens_stats_but_not_management(
     )
 
 
+def test_run_ledger_needs_its_own_permission(
+    client: TestClient,
+    db: Session,
+    superuser_token_headers: dict[str, str],
+) -> None:
+    """Row-level run browsing is separate from the aggregate stats grant."""
+    user, headers = _create_user_headers(client, db)
+    access_url = f"{settings.API_V1_STR}/rbac/users/{user.id}/access"
+    current = client.get(access_url, headers=superuser_token_headers).json()
+
+    stats_only = client.put(
+        access_url,
+        headers=superuser_token_headers,
+        json={"role_ids": current["role_ids"], "permissions": ["stats:read"]},
+    )
+    assert stats_only.status_code == 200
+    assert (
+        client.get(f"{settings.API_V1_STR}/admin/runs/", headers=headers).status_code
+        == 403
+    )
+
+    with_ledger = client.put(
+        access_url,
+        headers=superuser_token_headers,
+        json={
+            "role_ids": current["role_ids"],
+            "permissions": ["stats:read", "runs:read_all"],
+        },
+    )
+    assert with_ledger.status_code == 200
+    response = client.get(f"{settings.API_V1_STR}/admin/runs/", headers=headers)
+    assert response.status_code == 200
+    assert set(response.json()) == {"data", "count", "summary"}
+
+
 def test_unknown_permission_and_role_are_rejected(
     client: TestClient, superuser_token_headers: dict[str, str]
 ) -> None:
