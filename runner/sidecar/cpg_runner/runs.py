@@ -30,9 +30,50 @@ from .state import StateStore
 TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
 # Where a run works, inside the output folder the settings name.
 WORK_DIR_NAME = ".cpg_work"
+# The work folder's own directories, each bind-mounted into the container.
+WORK_SUBDIRS = ("work", "tmp")
 # Where the files its targets name end up, next to the run's report.
 RESULTS_DIR_NAME = "results"
 MAX_CPUS = 1024
+
+
+def _remove(path: Path) -> None:
+    if path.is_symlink() or not path.is_dir():
+        path.unlink()
+    else:
+        shutil.rmtree(path)
+
+
+def _empty_dir(path: Path, keep: tuple[str, ...] = ()) -> None:
+    """Remove everything inside ``path``, keeping ``path`` and the ``keep`` dirs.
+
+    Docker Desktop's file sharing approves the directories a container mounts
+    and remembers them. A directory deleted and re-created at the same path
+    stays invisible to the daemon until the share is approved again, so the
+    next run fails with ``bind source path does not exist``. The run folder
+    and the work directories are therefore emptied in place, never replaced.
+    """
+    for child in path.iterdir():
+        if child.name in keep and child.is_dir() and not child.is_symlink():
+            continue
+        _remove(child)
+
+
+def _empty_work_dir(work_root: Path) -> None:
+    """Empty ``.cpg_work``, keeping the directories a run mounts."""
+    if not work_root.is_dir() or work_root.is_symlink():
+        return
+    _empty_dir(work_root, keep=WORK_SUBDIRS)
+    for name in WORK_SUBDIRS:
+        subdir = work_root / name
+        if subdir.is_dir() and not subdir.is_symlink():
+            _empty_dir(subdir)
+
+
+def _reset_run_folder(output_dir: Path) -> None:
+    """Empty a run folder for reuse, keeping every directory a run mounts."""
+    _empty_dir(output_dir, keep=(WORK_DIR_NAME,))
+    _empty_work_dir(output_dir / WORK_DIR_NAME)
 
 
 class RunFile(BaseModel):
@@ -89,8 +130,7 @@ _UNSAFE_FOLDER_CHARS = frozenset('/\\:*?"<>|')
 def folder_name(name: str) -> str:
     """A run name as a folder name: no separators, no control characters."""
     cleaned = "".join(
-        "_" if char in _UNSAFE_FOLDER_CHARS or ord(char) < 32 else char
-        for char in name
+        "_" if char in _UNSAFE_FOLDER_CHARS or ord(char) < 32 else char for char in name
     ).strip()
     return cleaned.strip(".") or "run"
 
@@ -193,9 +233,7 @@ class RunManager:
     ) -> RunRecord:
         missing = self.databases.required_missing()
         if missing:
-            raise ValueError(
-                "Required database not installed: " + ", ".join(missing)
-            )
+            raise ValueError("Required database not installed: " + ", ".join(missing))
         plan = self.databases.mount_plan(databases)
         file_paths: dict[str, list[str]] = {}
         for param in self.tool.params:
@@ -235,9 +273,7 @@ class RunManager:
             self._records[run_id] = record
             self._channels[run_id] = channel
             self._file_paths[run_id] = file_paths
-            self._data_mounts[run_id] = [
-                (str(item.host), item.path) for item in plan
-            ]
+            self._data_mounts[run_id] = [(str(item.host), item.path) for item in plan]
         self._persist(record)
         channel.publish({"type": "status", "status": "pending", "exit_code": None})
         thread = threading.Thread(target=self._execute, args=(run_id,), daemon=True)
@@ -350,7 +386,9 @@ class RunManager:
         """The folder this run owns: its outputs, report and work folder.
 
         It carries the run's name, so a second run of that name either replaces
-        what is already there or does not start at all.
+        what is already there or does not start at all. Replacing empties the
+        folder in place: its work directories are bind-mounted, and Docker
+        Desktop stops seeing a mount path that was deleted and re-created.
         """
         settings = self.store.load_settings()
         output_dir = Path(settings.output_dir) / folder_name(record.name)
@@ -364,7 +402,7 @@ class RunManager:
                 if output_dir.is_symlink() or not output_dir.is_dir():
                     output_dir.unlink()
                 else:
-                    shutil.rmtree(output_dir)
+                    _reset_run_folder(output_dir)
             except OSError as exc:
                 raise RuntimeError(
                     f"Could not replace the folder: {output_dir}"
@@ -758,15 +796,20 @@ class RunManager:
         self._set_status(record, status)
 
     def _clean_work_dir(self, record: RunRecord) -> None:
-        """Remove the run's work folder when the settings ask for it.
+        """Empty the run's work folder when the settings ask for it.
 
         The outputs and the report sit next to it in the run's own folder, so
         what goes is only the inputs, the command's temp files and whatever
-        else it left in ``.cpg_work``.
+        else it left in ``.cpg_work``. The folder and its ``work``/``tmp``
+        directories stay: they are bind-mounted, and Docker Desktop stops
+        seeing a mount path that was deleted and re-created.
         """
         if record.work_dir is None:
             return
         if not self.store.load_settings().clean_work_dir:
             return
-        shutil.rmtree(Path(record.work_dir), ignore_errors=True)
+        try:
+            _empty_work_dir(Path(record.work_dir))
+        except OSError:
+            pass
         record.work_dir = None

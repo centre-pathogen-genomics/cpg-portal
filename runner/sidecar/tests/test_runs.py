@@ -168,6 +168,34 @@ def test_overwrite_output_replaces_the_folder(tmp_path):
     assert (Path(second.output_dir) / "results" / "out.txt").is_file()
 
 
+def test_a_reused_run_folder_keeps_the_directories_it_mounts(tmp_path):
+    """A work directory deleted and re-created stops being mountable.
+
+    Docker Desktop's file sharing remembers approved directories, and a path
+    that was deleted then re-created in its place is invisible to the daemon:
+    the run dies with "bind source path does not exist". Reusing a folder must
+    therefore empty its mounted directories, not replace them.
+    """
+    docker = WritingDocker()
+    manager = _manager(tmp_path, make_tool(), docker)
+    first = manager.start({}, 1, name="same")
+    wait_for(lambda: manager.get(first.id).status in TERMINAL_STATUSES)
+
+    work_dirs = [_work_root(first) / name for name in ("work", "tmp")]
+    before = [path.stat().st_ino for path in work_dirs]
+    stale = work_dirs[0] / "stale.txt"
+    stale.write_text("old")
+    manager.store.save_settings(
+        manager.store.load_settings().model_copy(update={"overwrite_output": True})
+    )
+
+    second = manager.start({}, 1, name="same")
+    wait_for(lambda: manager.get(second.id).status in TERMINAL_STATUSES)
+    assert manager.get(second.id).status == "completed"
+    assert [path.stat().st_ino for path in work_dirs] == before
+    assert not stale.exists()
+
+
 def test_input_files_are_mounted_into_work(tmp_path):
     """The user's file is mounted where the tool reads it, not copied."""
     tool = make_tool(
@@ -263,7 +291,9 @@ def test_a_run_works_in_the_output_folder_and_cleans_up_afterwards(tmp_path):
     output = Path(finished.output_dir)
     assert (output / "results" / "out.txt").read_text() == "hi"
     assert (output / "README.md").is_file()
-    assert not (output / ".cpg_work").exists()
+    work_root = output / ".cpg_work"
+    assert work_root.is_dir()
+    assert not any(any(path.iterdir()) for path in work_root.iterdir())
 
 
 def test_the_work_folder_can_be_kept(tmp_path):
@@ -363,7 +393,9 @@ def test_a_failed_run_still_reports_itself(tmp_path):
     assert "Missing required target(s): out.txt" in readme
     assert (output / "log.txt").is_file()
     assert (output / "command.sh").is_file()
-    assert not (output / ".cpg_work").exists()
+    work_root = output / ".cpg_work"
+    assert work_root.is_dir()
+    assert not any(any(path.iterdir()) for path in work_root.iterdir())
 
 
 def test_the_readme_names_the_method_without_the_tools_marketing(tmp_path):
