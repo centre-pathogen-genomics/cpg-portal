@@ -511,8 +511,8 @@ export default function RunLedger() {
         isLoading={runsQuery.isLoading}
       />
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_320px]">
-        <div>
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0">
           <Card className="overflow-hidden rounded border-border py-0">
             <Table>
               <TableHeader>
@@ -608,28 +608,30 @@ export default function RunLedger() {
           />
         </div>
 
-        <StatsPanel title="Breakdown">
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-1">
-              {GROUP_OPTIONS.map((option) => (
-                <Button
-                  key={option.value}
-                  type="button"
-                  size="sm"
-                  variant={groupBy === option.value ? "default" : "outline"}
-                  onClick={() => update({ groupBy: option.value })}
-                >
-                  {option.label}
-                </Button>
-              ))}
+        <div className="min-w-0">
+          <StatsPanel title="Breakdown">
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1">
+                {GROUP_OPTIONS.map((option) => (
+                  <Button
+                    key={option.value}
+                    type="button"
+                    size="sm"
+                    variant={groupBy === option.value ? "default" : "outline"}
+                    onClick={() => update({ groupBy: option.value })}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+              <Breakdown
+                groupBy={groupBy}
+                items={breakdownQuery.data?.items ?? []}
+                onSelect={selectBreakdown}
+              />
             </div>
-            <Breakdown
-              groupBy={groupBy}
-              items={breakdownQuery.data?.items ?? []}
-              onSelect={selectBreakdown}
-            />
-          </div>
-        </StatsPanel>
+          </StatsPanel>
+        </div>
       </div>
 
       {search.run && (
