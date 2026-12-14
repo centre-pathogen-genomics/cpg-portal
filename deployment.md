@@ -461,7 +461,14 @@ signed.
 
 `.github/workflows/runner-release.yml` runs this on every published release: it
 builds the four platforms on matching runners, builds both runtime images with
-QEMU on `ubuntu-22.04`, and attaches the archives to the release. The macOS jobs
+QEMU on `ubuntu-22.04`, and attaches the archives to the release. The runtime is
+only rebuilt when `runner/runtime/` changed since the previous runner release;
+otherwise that release's runtime archives are attached again
+(`runner/scripts/reuse-release-runtime.sh`). A rebuild is not reproducible, and
+a pack pins the checksum of the runtime served when it was downloaded, so
+needless rebuilds would break the runtime download of every installed tool.
+The portal also sends the served archive's checksum in `X-Checksum-SHA256`,
+which apps from 1.0.7 verify against instead of the pinned one. The macOS jobs
 need the five signing secrets above as repository secrets. A manual
 `workflow_dispatch` run does the same builds without publishing a release and
 leaves the archives as workflow artifacts; it also passes `--allow-unsigned`

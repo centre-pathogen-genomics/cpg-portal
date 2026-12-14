@@ -114,9 +114,25 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
+          # The tags of earlier releases, to tell whether runner/runtime changed.
+          fetch-depth: 0
+      # A rebuild is not reproducible: it changes the checksum installed packs
+      # pinned, so a release that leaves runner/runtime alone ships the previous
+      # release's runtime unchanged.
+      - name: Reuse the previous runtime when unchanged
+        id: reuse
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: bash runner/scripts/reuse-release-runtime.sh "${TAG_NAME}"
       - name: Set up QEMU
+        if: steps.reuse.outputs.reused != 'true'
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
       - name: Build runtime images
+        if: steps.reuse.outputs.reused != 'true'
         run: bash runner/runtime/build.sh
       - name: Upload runtime artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
