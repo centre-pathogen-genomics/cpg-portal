@@ -98,6 +98,32 @@ def test_output_files_carry_their_targets_type(tmp_path):
     }
 
 
+def test_group_target_collects_matches_into_a_group(tmp_path):
+    tool = make_tool(
+        command="printf a > a.fasta; printf b > b.fasta",
+        targets=[
+            {
+                "path": "*.fasta",
+                "target_type": "fasta",
+                "required": True,
+                "group": True,
+                "name": "assemblies",
+            }
+        ],
+    )
+    docker = WritingDocker(files={"a.fasta": "a", "b.fasta": "b"})
+    manager = _manager(tmp_path, tool, docker)
+    record = manager.start({}, 1)
+    wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
+
+    record = manager.get(record.id)
+    assert record.status == "completed"
+    assert {file.name: file.group for file in record.files} == {
+        "a.fasta": "assemblies",
+        "b.fasta": "assemblies",
+    }
+
+
 def test_required_target_missing_fails(tmp_path):
     docker = WritingDocker(write=False)
     manager = _manager(tmp_path, make_tool(), docker)

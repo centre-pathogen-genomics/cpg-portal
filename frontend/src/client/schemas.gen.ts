@@ -3072,6 +3072,22 @@ export const TargetSchema = {
             type: 'boolean',
             title: 'Required',
             default: true
+        },
+        group: {
+            type: 'boolean',
+            title: 'Group',
+            default: false
+        },
+        name: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Name'
         }
     },
     type: 'object',

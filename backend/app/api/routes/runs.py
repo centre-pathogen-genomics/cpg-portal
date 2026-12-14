@@ -1,5 +1,6 @@
 import json
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,34 @@ from app.scheduling import dispatch_pending_runs
 from app.wsmanager import manager
 
 router = PermissionAPIRouter(resource="runs")
+
+
+def _run_output_files(files: Sequence[File]) -> tuple[list[File], list[File]]:
+    """Split a run's output files into those to preserve and those to delete.
+
+    A run's rows are the top-level outputs. A group is bound to its children by
+    `parent_id`, not `run_id`, so the children never come back with the run's
+    own query. Saving an output saves the group, and its children are preserved
+    with it; deleting an unsaved output deletes them with it too. A child saved
+    on its own is detached from its group and kept.
+    """
+    preserve: list[File] = []
+    delete: list[File] = []
+    for file in files:
+        if file.saved:
+            preserve.append(file)
+            continue
+        delete.append(file)
+        for child in file.children:
+            # Break the parent link so the deletes have no order to get wrong.
+            child.parent_id = None
+            if child.saved:
+                child.run_id = None
+                preserve.append(child)
+            else:
+                delete.append(child)
+    return preserve, delete
+
 
 RUN_SORT_COLUMNS = {
     "created_at": Run.created_at,
@@ -530,9 +559,9 @@ def delete_runs(
 
     # Query associated files
     run_files = col(File.run_id).in_(run_ids)
-    saved = col(File.saved)
-    files_to_preserve = session.exec(select(File).where(run_files, saved)).all()
-    files_to_delete = session.exec(select(File).where(run_files, ~saved)).all()
+    files_to_preserve, files_to_delete = _run_output_files(
+        session.exec(select(File).where(run_files)).all()
+    )
 
     # Detach preserved files
     for file in files_to_preserve:
@@ -550,6 +579,9 @@ def delete_runs(
     # Remove files from the filesystem
     deleted_files_count = 0
     for file in files_to_delete:
+        # A group has no location of its own; its children were deleted above.
+        if not file.location:
+            continue
         file_path = Path(file.location)
         if file_path.exists():
             file_path.unlink()
@@ -697,17 +729,11 @@ def delete_run(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) ->
             status_code=400, detail="Run is active and cannot be deleted"
         )
     # Separate files into those to preserve and those to delete
+    files_to_preserve, files_to_delete = _run_output_files(list(run.files))
 
-    files_to_preserve = []
-    files_to_delete = []
-
-    if run.files:
-        for file in run.files:
-            if file.saved:
-                files_to_preserve.append(file)
-                file.run_id = None  # Detach preserved files
-            else:
-                files_to_delete.append(file)
+    # Detach preserved files
+    for file in files_to_preserve:
+        file.run_id = None
 
     # Delete the run and unsaved files
     session.delete(run)
@@ -719,6 +745,9 @@ def delete_run(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) ->
     # Delete unsaved files from the filesystem
     deleted_files_count = 0
     for file in files_to_delete:
+        # A group has no location of its own; its children were deleted above.
+        if not file.location:
+            continue
         file_path = Path(file.location)
         if file_path.exists():
             file_path.unlink()

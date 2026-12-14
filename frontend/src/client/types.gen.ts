@@ -1807,6 +1807,14 @@ export type Target = {
      * Required
      */
     required?: boolean;
+    /**
+     * Group
+     */
+    group?: boolean;
+    /**
+     * Name
+     */
+    name?: string | null;
 };
 
 /**

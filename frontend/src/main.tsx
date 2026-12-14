@@ -57,6 +57,7 @@ declare module "@tanstack/react-router" {
     runOrigin?:
       | { kind: "tool" }
       | { kind: "file"; fileId: string; fileName: string; groupId?: string }
+    fileOrigin?: { kind: "run"; runId: string; runName: string | null }
   }
 }
 

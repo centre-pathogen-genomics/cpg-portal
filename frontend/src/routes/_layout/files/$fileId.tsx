@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { createFileRoute, Link } from "@tanstack/react-router"
+import { createFileRoute, Link, useLocation } from "@tanstack/react-router"
 import { Suspense } from "react"
 import { ErrorBoundary } from "react-error-boundary"
 import { BsFileEarmarkText } from "react-icons/bs"
@@ -155,6 +155,9 @@ function FileDetailSkeleton() {
 function FileDetailContent() {
   const { fileId } = Route.useParams()
   const { groupId } = Route.useSearch()
+  const origin = useLocation({
+    select: (location) => location.state.fileOrigin,
+  })
   const { user } = useAuth()
   const { data: file, isPending } = useQuery({
     ...readFileOptions({ path: { id: fileId } }),
@@ -172,7 +175,15 @@ function FileDetailContent() {
   return (
     <div className="w-full max-w-5xl justify-self-center overflow-x-hidden px-2">
       <div className="flex items-center justify-between gap-2">
-        {groupId ? (
+        {origin?.kind === "run" ? (
+          <Link
+            to="/runs/$runid"
+            params={{ runid: origin.runId }}
+            className="font-semibold hover:text-primary"
+          >
+            ← Back to {origin.runName ?? origin.runId.split("-")[0]}
+          </Link>
+        ) : groupId ? (
           <Link
             to="/files/$fileId"
             params={{ fileId: groupId }}

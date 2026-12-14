@@ -150,11 +150,23 @@ const paramSchema = z.object({
     .union([z.string(), z.number(), z.boolean(), z.array(listItemSchema)])
     .nullable(),
 })
-const targetSchema = z.object({
-  path: z.string().min(1, "Path is required"),
-  target_type: z.string().min(1, "Target type is required"),
-  required: z.boolean(),
-})
+const targetSchema = z
+  .object({
+    path: z.string().min(1, "Path is required"),
+    target_type: z.string().min(1, "Target type is required"),
+    required: z.boolean(),
+    group: z.boolean(),
+    name: optionalString,
+  })
+  .superRefine((target, ctx) => {
+    if (target.group && !target.name?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["name"],
+        message: "A group target needs a name",
+      })
+    }
+  })
 const setupFileSchema = z.object({
   name: z.string().min(1, "Name is required"),
   content: z.string(),
@@ -313,6 +325,8 @@ function defaultValues(tool: ToolPublic): ToolFormData {
       path: target.path,
       target_type: target.target_type,
       required: target.required ?? true,
+      group: target.group ?? false,
+      name: target.name ?? "",
     })),
     timeline: (tool.timeline ?? []).map((step) => ({
       name: step.name,
@@ -437,6 +451,8 @@ function buildToolUpdate(data: ToolFormData): ToolUpdate {
       path: target.path.trim(),
       target_type: target.target_type.trim(),
       required: target.required,
+      group: target.group,
+      name: target.group ? target.name?.trim() : null,
     })),
     timeline: data.timeline.map<TimelineStep>((step) => ({
       name: step.name.trim(),
@@ -1512,6 +1528,7 @@ function TargetTypeField({
 
 function OutputsTab({ control }: { control: Control<ToolFormData> }) {
   const targets = useFieldArray({ control, name: "targets" })
+  const rows = useWatch({ control, name: "targets" })
   return (
     <TabsContent value="outputs" className="space-y-6">
       <Card className="rounded-md">
@@ -1524,6 +1541,8 @@ function OutputsTab({ control }: { control: Control<ToolFormData> }) {
                 path: "",
                 target_type: "unknown",
                 required: true,
+                group: false,
+                name: "",
               })
             }
           />
@@ -1535,29 +1554,41 @@ function OutputsTab({ control }: { control: Control<ToolFormData> }) {
             </p>
           )}
           {targets.fields.map((field, index) => (
-            <div
-              key={field.id}
-              className="grid gap-4 rounded-md border p-4 md:grid-cols-[1fr_1fr_auto]"
-            >
-              <TextField
-                control={control}
-                name={`targets.${index}.path`}
-                label="Path"
-              />
-              <TargetTypeField control={control} index={index} />
-              <div className="space-y-3">
-                <BooleanField
+            <div key={field.id} className="grid gap-4 rounded-md border p-4">
+              <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto]">
+                <TextField
                   control={control}
-                  name={`targets.${index}.required`}
-                  label="Required"
+                  name={`targets.${index}.path`}
+                  label="Path"
                 />
-                <RowActions
-                  index={index}
-                  count={targets.fields.length}
-                  onMove={targets.move}
-                  onRemove={() => targets.remove(index)}
-                />
+                <TargetTypeField control={control} index={index} />
+                <div className="space-y-3">
+                  <BooleanField
+                    control={control}
+                    name={`targets.${index}.required`}
+                    label="Required"
+                  />
+                  <BooleanField
+                    control={control}
+                    name={`targets.${index}.group`}
+                    label="Group"
+                  />
+                  <RowActions
+                    index={index}
+                    count={targets.fields.length}
+                    onMove={targets.move}
+                    onRemove={() => targets.remove(index)}
+                  />
+                </div>
               </div>
+              {rows?.[index]?.group && (
+                <TextField
+                  control={control}
+                  name={`targets.${index}.name`}
+                  label="Group name"
+                  description="Every matched file is added to this group."
+                />
+              )}
             </div>
           ))}
         </CardContent>

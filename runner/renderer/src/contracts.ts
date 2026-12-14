@@ -202,6 +202,8 @@ export type RunFile = {
   size: number
   /** The tool target's declared type, e.g. "text" or "bam". */
   file_type: string
+  /** The group a group target put this file in; absent for a plain target. */
+  group?: string | null
 }
 
 export type RunRecord = {

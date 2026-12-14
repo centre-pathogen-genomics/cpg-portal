@@ -83,6 +83,9 @@ class RunFile(BaseModel):
     # The type the tool's target declared, e.g. "text" or "bam". The runner
     # knows it from the target pattern, so nothing has to guess from suffixes.
     file_type: str = "unknown"
+    # The group a group target put this file in, so related outputs are listed
+    # together. None for a plain target.
+    group: str | None = None
 
 
 class RunRecord(BaseModel):
@@ -485,14 +488,22 @@ class RunManager:
 
     def _collect_targets(
         self, record: RunRecord, work_dir: Path
-    ) -> list[tuple[Path, str]]:
+    ) -> list[tuple[Path, str, str | None]]:
+        """The files the targets matched, with their type and group name."""
         work_root = work_dir.resolve()
-        matched: list[tuple[Path, str]] = []
+        matched: list[tuple[Path, str, str | None]] = []
         seen: set[Path] = set()
         missing: list[str] = []
         for target in self.tool.targets:
             rendered = render_target_path(str(target["path"]), record.params)
             file_type = str(target.get("target_type") or "unknown")
+            group = None
+            if target.get("group"):
+                group = str(target.get("name") or "").strip()
+                if not group:
+                    raise RuntimeError(
+                        f"Group target '{rendered}' has no name"
+                    )
             matches = []
             for path in work_dir.glob(rendered):
                 resolved = path.resolve()
@@ -508,13 +519,16 @@ class RunManager:
                 if path.resolve() in seen:
                     continue
                 seen.add(path.resolve())
-                matched.append((path, file_type))
+                matched.append((path, file_type, group))
         if missing:
             raise RuntimeError(f"Missing required target(s): {', '.join(missing)}")
         return matched
 
     def _write_outputs(
-        self, record: RunRecord, matched: list[tuple[Path, str]], output_dir: Path
+        self,
+        record: RunRecord,
+        matched: list[tuple[Path, str, str | None]],
+        output_dir: Path,
     ) -> None:
         settings = self.store.load_settings()
         files: list[RunFile] = []
@@ -523,7 +537,7 @@ class RunManager:
         results_dir = output_dir / RESULTS_DIR_NAME
         try:
             results_dir.mkdir(parents=True, exist_ok=True)
-            for path, file_type in matched:
+            for path, file_type, group in matched:
                 destination = results_dir / path.name
                 shutil.copy2(path, destination)
                 files.append(
@@ -532,6 +546,7 @@ class RunManager:
                         path=str(destination),
                         size=os.path.getsize(destination),
                         file_type=file_type,
+                        group=group,
                     )
                 )
         except OSError as exc:

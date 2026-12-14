@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Optional
 
-from pydantic import EmailStr, field_validator
+from pydantic import EmailStr, field_validator, model_validator
 from sqlalchemy import UniqueConstraint, event
 from sqlalchemy.dialects.postgresql import JSONB as JSON
 from sqlalchemy.orm import RelationshipProperty
@@ -472,6 +472,19 @@ class Target(SQLModel):
     path: str
     target_type: FileType
     required: bool = True
+    group: bool = False
+    name: str | None = None
+
+    @model_validator(mode="after")
+    def _group_requires_name(self) -> Target:
+        if self.group:
+            name = (self.name or "").strip()
+            if not name:
+                raise ValueError("A group target requires a name")
+            self.name = name
+        else:
+            self.name = None
+        return self
 
 
 class ParamType(StrEnum):

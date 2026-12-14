@@ -34,7 +34,7 @@ export type ToolTabsTool = {
   min_cpus?: number
   max_cpus?: number | null
   default_cpus?: number | null
-  targets?: { path: string }[]
+  targets?: { path: string; group?: boolean; name?: string | null }[]
   setup_files?: { name: string }[]
   params?: { name: string; param_type?: string; required?: boolean }[]
   timeline?: { name?: string; title?: string; description?: string }[]
@@ -464,7 +464,13 @@ export function ToolTabs({
           </DetailRow>
           {tool.targets && tool.targets.length > 0 && (
             <DetailRow label="Outputs">
-              {tool.targets.map((target) => target.path).join(", ")}
+              {tool.targets
+                .map((target) =>
+                  target.group && target.name
+                    ? `${target.name} (${target.path})`
+                    : target.path,
+                )
+                .join(", ")}
             </DetailRow>
           )}
           {tool.setup_files && tool.setup_files.length > 0 && (

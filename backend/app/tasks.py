@@ -44,6 +44,7 @@ from app.run_spec import (
     input_file_name,
     render_target_path,
     render_template,
+    sanitise_shell_input,
     setup_file_values,
 )
 from app.scheduling import dispatch_pending_runs
@@ -489,6 +490,12 @@ def process_targets(session, run, work_dir):
             target = Target(**target_data)
             print(f"Formatting target path: {target.path}")
 
+            group_name = target.name or ""
+            if target.group and not group_name:
+                run.stdout += f"\nGroup target '{target.path}' has no name!"
+                missing_targets.append(target.path)
+                continue
+
             # Render the template path with the same escaped values the
             # command was rendered with, so user input can't inject path parts
             rendered_path = render_target_path(target.path, run.params or {})
@@ -511,6 +518,7 @@ def process_targets(session, run, work_dir):
                 continue
 
             # Save all matched files
+            saved_files = []
             for target_file in matched_files:
                 print(f"Saving target file: {target_file}")
                 with open(target_file, "rb") as tf:
@@ -523,7 +531,30 @@ def process_targets(session, run, work_dir):
                         saved=False,  # the file is not saved to the "my files" section
                         tags=run.tags,
                     )
-                run.files.append(file_obj)
+                saved_files.append(file_obj)
+
+            if target.group:
+                if not saved_files:
+                    continue
+                # The group stands for its files, which are bound to it by
+                # parent_id rather than by run_id, so the run lists the group
+                # once and the portal shows its members inside it.
+                group = File(
+                    name=sanitise_shell_input(group_name),
+                    owner_id=run.owner_id,
+                    file_type=target.target_type,
+                    size=sum(file.size or 0 for file in saved_files),
+                    saved=False,  # the group is not saved to the "my files" section
+                    tags=run.tags,
+                    is_group=True,
+                    children=saved_files,
+                )
+                session.add(group)
+                session.commit()
+                session.refresh(group)
+                run.files.append(group)
+            else:
+                run.files.extend(saved_files)
 
     if missing_targets:
         update_run(session, run, RunStatus.failed, "Missing required target(s)")

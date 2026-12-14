@@ -345,6 +345,81 @@ def test_delete_runs_filters_by_ids(db: Session) -> None:
     assert db.get(Run, active.id) is not None
 
 
+def test_delete_runs_deletes_group_children_with_their_run(db: Session) -> None:
+    owner = create_random_user(db)
+    tool = _create_tool(db=db, owner=owner)
+    run = _create_run(
+        db=db,
+        owner=owner,
+        tool=tool,
+        name=f"grouped-{random_lower_string()}",
+        status=RunStatus.completed,
+        created_at=_utc_now(),
+    )
+    group = File(
+        name="assemblies",
+        file_type="fasta",
+        size=20,
+        saved=False,
+        owner_id=owner.id,
+        run_id=run.id,
+        is_group=True,
+    )
+    db.add(group)
+    db.commit()
+    db.refresh(group)
+    child = File(
+        name="a.fasta",
+        file_type="fasta",
+        size=20,
+        saved=False,
+        location="/tmp/nonexistent-a.fasta",
+        owner_id=owner.id,
+        parent_id=group.id,
+    )
+    db.add(child)
+    db.commit()
+    db.refresh(child)
+
+    saved_group = File(
+        name="kept-assemblies",
+        file_type="fasta",
+        size=20,
+        saved=True,
+        owner_id=owner.id,
+        run_id=run.id,
+        is_group=True,
+    )
+    db.add(saved_group)
+    db.commit()
+    db.refresh(saved_group)
+    saved_child = File(
+        name="kept.fasta",
+        file_type="fasta",
+        size=20,
+        saved=False,
+        owner_id=owner.id,
+        parent_id=saved_group.id,
+    )
+    db.add(saved_child)
+    db.commit()
+    db.refresh(saved_child)
+
+    delete_runs(
+        session=db,
+        current_user=owner,
+        ids=[run.id],
+        name=None,
+        tool_name=None,
+    )
+
+    assert db.get(File, group.id) is None
+    assert db.get(File, child.id) is None
+    # Saving the group saves it and its members for My Files.
+    assert db.get(File, saved_group.id).run_id is None
+    assert db.get(File, saved_child.id) is not None
+
+
 def test_read_run_tool_names_includes_only_current_users_run_tools(db: Session) -> None:
     owner = create_random_user(db)
     other_user = create_random_user(db)

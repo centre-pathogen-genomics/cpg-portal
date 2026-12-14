@@ -7,7 +7,7 @@ import pytest
 
 from app import sandbox
 from app.core.config import settings
-from app.models import File
+from app.models import File, Target
 from app.tasks import (
     RunDirs,
     build_run_argv,
@@ -65,6 +65,9 @@ class _StubSession:
         pass
 
     def commit(self) -> None:
+        pass
+
+    def refresh(self, instance) -> None:
         pass
 
 
@@ -433,6 +436,60 @@ def test_process_targets_ignores_input_files(monkeypatch, tmp_path: Path) -> Non
     assert process_targets(session, run, dirs.work) is False
     assert run.files == []
     assert "No files matched pattern '*.bam'" in run.stdout
+
+
+def test_process_targets_puts_matches_in_a_named_group(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from app import tasks
+
+    dirs = _dirs(tmp_path)
+    (dirs.work / "a.fasta").write_text("aa")
+    (dirs.work / "b.fasta").write_text("bbb")
+
+    def _fake_save_file(*, name, file, owner_id, file_type, saved, tags, session):  # noqa: ANN001, ANN003, ARG001
+        content = file.read()
+        return File(
+            name=name,
+            file_type=file_type,
+            size=len(content),
+            owner_id=owner_id,
+            saved=saved,
+            tags=tags,
+        )
+
+    monkeypatch.setattr(tasks, "save_file", _fake_save_file)
+
+    run = SimpleNamespace(
+        tool=SimpleNamespace(
+            targets=[
+                {
+                    "path": "*.fasta",
+                    "target_type": "fasta",
+                    "required": True,
+                    "group": True,
+                    "name": "assemblies",
+                }
+            ]
+        ),
+        params={},
+        stdout="",
+        files=[],
+        owner_id=uuid.uuid4(),
+        tags=[],
+    )
+
+    # A group target without a name is refused before the run starts.
+    with pytest.raises(ValueError):
+        Target(path="*.fasta", target_type="fasta", group=True)
+
+    assert process_targets(_StubSession({}), run, dirs.work) is True
+    assert len(run.files) == 1
+    group = run.files[0]
+    assert group.is_group is True
+    assert group.name == "assemblies"
+    assert group.size == 5
+    assert {child.name for child in group.children} == {"a.fasta", "b.fasta"}
 
 
 def test_build_run_argv_mounts_selected_data(
