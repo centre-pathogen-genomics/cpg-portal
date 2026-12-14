@@ -8,6 +8,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from .docker_args import build_share_refresh_args
+
 DOCKER_BIN_ENV = "DOCKER_BIN"
 
 
@@ -172,6 +174,23 @@ class Docker:
     def rm_force(self, name: str) -> int:
         try:
             result = self._probe("rm", "-f", name)
+        except (OSError, subprocess.SubprocessError):
+            return 1
+        return result.returncode
+
+    def refresh_share(self, host_dir: Path, image_tag: str) -> int:
+        """Make Docker Desktop look at ``host_dir``'s children again.
+
+        See :func:`build_share_refresh_args`. A failure is not raised: the run
+        that follows reports a mount it cannot make by itself.
+        """
+        args = build_share_refresh_args(
+            docker_bin=self.binary, image_tag=image_tag, host_dir=host_dir
+        )
+        try:
+            result = self._runner(
+                args, capture_output=True, text=True, timeout=60, check=False
+            )
         except (OSError, subprocess.SubprocessError):
             return 1
         return result.returncode

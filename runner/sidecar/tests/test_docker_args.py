@@ -35,7 +35,7 @@ def test_network_enabled_argv():
         "--mount",
         "type=bind,source=/data/runs/run-1/tmp,target=/tmp",
         "--mount",
-        "type=bind,source=/data/seq.fa,target=/work/seq.fa,readonly",
+        "type=bind,source=/data/seq.fa,target=/inputs/seq.fa,readonly",
         "-e",
         "PYTHONUNBUFFERED=1",
         "--workdir",
@@ -88,7 +88,7 @@ def test_paths_with_spaces_and_windows_style_path():
     )
     assert (
         "type=bind,source=/Users/Test User/CPG Runs/seq one.fa,"
-        "target=/work/seq_one.fa,readonly" in args
+        "target=/inputs/seq_one.fa,readonly" in args
     )
 
     windows = build_run_args(
@@ -101,6 +101,7 @@ def test_paths_with_spaces_and_windows_style_path():
         input_files=[(r"C:\Users\Test User\CPG Runs\seq.fa", "seq.fa")],
         image_tag="runtime:1",
         shell_command="true",
+        nested_inputs=True,
     )
     assert (
         r"type=bind,source=C:\Users\Test User\CPG Runs\run 4\work,target=/work"

@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import sys
 import threading
 import uuid
 from collections.abc import Mapping
@@ -17,7 +18,7 @@ from app.run_spec import (
     render_target_path,
     render_template,
 )
-from app.sandbox import conda_activation
+from app.sandbox import CONTAINER_INPUTS_DIR, conda_activation
 
 from .config import ToolConfig
 from .databases import DatabaseStore
@@ -35,6 +36,12 @@ WORK_SUBDIRS = ("work", "tmp")
 # Where the files its targets name end up, next to the run's report.
 RESULTS_DIR_NAME = "results"
 MAX_CPUS = 1024
+# Docker Desktop on macOS cannot mount a file inside another bind mount: runc
+# rejects the mountpoint as "outside of rootfs" (docker/desktop-feedback#420).
+# Inputs are therefore mounted beside /work and linked into it, the layout of
+# the portal's sandbox. Windows keeps them mounted inside /work, where nesting
+# works and a symlink would need Developer Mode.
+LINK_INPUTS = sys.platform != "win32"
 
 
 def _remove(path: Path) -> None:
@@ -74,6 +81,27 @@ def _reset_run_folder(output_dir: Path) -> None:
     """Empty a run folder for reuse, keeping every directory a run mounts."""
     _empty_dir(output_dir, keep=(WORK_DIR_NAME,))
     _empty_work_dir(output_dir / WORK_DIR_NAME)
+
+
+def _first_missing(path: Path) -> Path | None:
+    """The topmost of ``path`` and its ancestors that does not exist yet."""
+    missing = None
+    for candidate in (path, *path.parents):
+        if candidate.exists():
+            break
+        missing = candidate
+    return missing
+
+
+def _link_inputs(work_dir: Path, input_files: list[tuple[Path, str]]) -> None:
+    """Link each input's name in the work directory to its read-only mount.
+
+    The links only resolve inside the container. They stay after the run, as
+    in the portal; target collection skips them because they point outside
+    the work directory.
+    """
+    for _, name in input_files:
+        (work_dir / name).symlink_to(f"{CONTAINER_INPUTS_DIR}/{name}")
 
 
 class RunFile(BaseModel):
@@ -323,11 +351,21 @@ class RunManager:
         if run_id in self._cancelled:
             return
         try:
+            # The topmost directory this run has to create. If a folder there
+            # was deleted outside the app, Docker Desktop must look at its
+            # parent again before it can mount anything below it.
+            created = _first_missing(
+                Path(self.store.load_settings().output_dir)
+                / folder_name(record.name)
+                / WORK_DIR_NAME
+            )
             output_dir = self._new_output_dir(record)
             record.output_dir = str(output_dir)
             dirs = self._prepare_dirs(record, output_dir)
             input_files = self._input_files(record)
             self._write_setup_files(record, dirs["work"])
+            if LINK_INPUTS:
+                _link_inputs(dirs["work"], input_files)
             command = self._render_command(record)
         except Exception as exc:  # noqa: BLE001 - surfaced to the user
             self._finish(record, "failed", error=str(exc))
@@ -347,12 +385,15 @@ class RunManager:
             work_dir=dirs["work"],
             tmp_dir=dirs["tmp"],
             input_files=[(str(path), name) for path, name in input_files],
+            nested_inputs=not LINK_INPUTS,
             data_mounts=self._data_mounts.get(run_id, []),
             image_tag=self.runner.runtime_image.tag,
             shell_command=f"set -euo pipefail; {command}",
             tool_id=self.tool.id if self.environment_yml is not None else None,
         )
         try:
+            if created is not None:
+                self.docker.refresh_share(created.parent, self.runner.runtime_image.tag)
             exit_code = self.docker.run(argv, lambda line: self._log(record, line))
         except Exception as exc:  # noqa: BLE001 - e.g. docker disappeared
             self._finish(record, "failed", error=str(exc))
@@ -501,9 +542,7 @@ class RunManager:
             if target.get("group"):
                 group = str(target.get("name") or "").strip()
                 if not group:
-                    raise RuntimeError(
-                        f"Group target '{rendered}' has no name"
-                    )
+                    raise RuntimeError(f"Group target '{rendered}' has no name")
             matches = []
             for path in work_dir.glob(rendered):
                 resolved = path.resolve()

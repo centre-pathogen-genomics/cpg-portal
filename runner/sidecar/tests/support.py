@@ -116,6 +116,7 @@ class FakeDocker:
         self.loaded: list[Path] = []
         self.run_args: list[list[str]] = []
         self.run_lines: list[str] = ["line one", "line two"]
+        self.refreshed: list[Path] = []
 
     def available(self) -> bool:
         return self._available
@@ -136,6 +137,10 @@ class FakeDocker:
 
     def rm_force(self, name: str) -> int:
         self.removed.append(name)
+        return 0
+
+    def refresh_share(self, host_dir: Path, image_tag: str) -> int:
+        self.refreshed.append(Path(host_dir))
         return 0
 
     def run(self, args, on_line) -> int:
@@ -318,9 +323,7 @@ class FakeRunManager:
         if params.get("fail"):
             raise ValueError("Missing required parameter: x")
         if params.get("conflict"):
-            raise RunFolderExists(
-                'A folder named "my run" already exists in /tmp/runs'
-            )
+            raise RunFolderExists('A folder named "my run" already exists in /tmp/runs')
         record = RunRecord(
             id=str(uuid.uuid4()),
             name=name or "unnamed-run",

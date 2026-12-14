@@ -97,8 +97,9 @@ drawn.
 
 Each run owns one folder in the output folder, `<output folder>/<tool>-<timestamp>/`,
 and works inside its `.cpg_work/` (`work` and `tmp` bind-mounted there; each
-chosen input file is mounted read-only as `/work/<name>` — the user's own file,
-never a copy).
+chosen input file is mounted read-only as `/inputs/<name>` and linked into the
+work folder as `<name>`, like the portal's sandbox — the user's own file, never
+a copy. On Windows it is mounted as `/work/<name>` instead, with no link).
 The folder keeps the run's provenance at its top level and what the tool
 produced in `results/`, so it describes itself after the app is gone:
 

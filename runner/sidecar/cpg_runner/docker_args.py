@@ -3,6 +3,8 @@
 from collections.abc import Sequence
 from pathlib import Path
 
+from app.sandbox import CONTAINER_INPUTS_DIR
+
 CONDA_VOLUME_PREFIX = "cpg-runner-conda-"
 # conda downloads every package into this cache; sharing it between tools means
 # the second environment reuses the first one's downloads.
@@ -41,14 +43,18 @@ def build_run_args(
     tool_id: str | None = None,
     input_files: Sequence[tuple[str, str]] = (),
     data_mounts: Sequence[tuple[str | Path, str]] = (),
+    nested_inputs: bool = False,
 ) -> list[str]:
     """The argv for one run.
 
     ``input_files`` are the chosen files as (host path, name the tool sees),
-    each mounted read-only under that name in the work directory: the file
-    the user picked, never a copy of it. ``data_mounts`` are the installed
+    each mounted read-only as ``/inputs/<name>``: the file the user picked,
+    never a copy of it. The caller links that name into the work directory.
+    With ``nested_inputs`` they are mounted as ``/work/<name>`` instead, which
+    Docker Desktop on macOS refuses. ``data_mounts`` are the installed
     databases as (host directory, container path), also read-only.
     """
+    inputs_dir = "/work" if nested_inputs else CONTAINER_INPUTS_DIR
     args = [
         docker_bin,
         "run",
@@ -67,7 +73,7 @@ def build_run_args(
     for source, name in input_files:
         args += [
             "--mount",
-            f"type=bind,source={source},target=/work/{name},readonly",
+            f"type=bind,source={source},target={inputs_dir}/{name},readonly",
         ]
     for host, target in data_mounts:
         args += [
@@ -214,4 +220,28 @@ def build_clean_args(*, docker_bin: str, image_tag: str) -> list[str]:
         "/bin/bash",
         "-lc",
         "mamba clean --all --yes",
+    ]
+
+
+def build_share_refresh_args(
+    *, docker_bin: str, image_tag: str, host_dir: str | Path
+) -> list[str]:
+    """A container that only mounts ``host_dir`` read-only, then exits.
+
+    Docker Desktop caches the host directories it has shared. A directory
+    deleted outside Docker and created again at the same path stays invisible
+    to the daemon, with everything below it: a bind source there fails with
+    "bind source path does not exist" until Docker restarts. Mounting an
+    existing parent makes the daemon look at its children again.
+    """
+    return [
+        docker_bin,
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--mount",
+        f"type=bind,source={host_dir},target=/share,readonly",
+        image_tag,
+        "true",
     ]

@@ -1,4 +1,5 @@
 import os
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from cpg_runner.state import StateStore
 from support import (
     BlockingDocker,
     WritingDocker,
+    _work_dir,
     make_databases,
     make_runner,
     make_tool,
@@ -222,9 +224,35 @@ def test_a_reused_run_folder_keeps_the_directories_it_mounts(tmp_path):
     assert not stale.exists()
 
 
-def test_input_files_are_mounted_into_work(tmp_path):
-    """The user's file is mounted where the tool reads it, not copied."""
-    tool = make_tool(
+def test_a_run_folder_deleted_outside_the_app_is_shown_to_docker_again(tmp_path):
+    """Docker Desktop keeps a deleted folder's old identity until its parent is
+    mounted again, so a run that recreates the folder of a deleted one must
+    refresh that parent first; a reused folder needs nothing."""
+    docker = WritingDocker()
+    manager = _manager(tmp_path, make_tool(), docker)
+    manager.store.save_settings(
+        manager.store.load_settings().model_copy(update={"overwrite_output": True})
+    )
+    first = manager.start({}, 1, name="same")
+    wait_for(lambda: manager.get(first.id).status in TERMINAL_STATUSES)
+    run_folder = Path(first.output_dir)
+    assert len(docker.refreshed) == 1
+    assert run_folder.is_relative_to(docker.refreshed[0])
+    assert docker.refreshed[0].is_dir()
+
+    reused = manager.start({}, 1, name="same")
+    wait_for(lambda: manager.get(reused.id).status in TERMINAL_STATUSES)
+    assert len(docker.refreshed) == 1
+
+    shutil.rmtree(run_folder)  # what deleting it in the file manager does
+    again = manager.start({}, 1, name="same")
+    wait_for(lambda: manager.get(again.id).status in TERMINAL_STATUSES)
+    assert manager.get(again.id).status == "completed"
+    assert docker.refreshed[1:] == [run_folder.parent]
+
+
+def _seq_tool():
+    return make_tool(
         command="cat {{ seq }} > out.txt",
         params=[
             {
@@ -233,27 +261,69 @@ def test_input_files_are_mounted_into_work(tmp_path):
                 "allowed_file_types": ["fasta"],
             }
         ],
+        targets=[
+            {"path": "out.txt", "target_type": "text", "required": True},
+            {"path": "*.fasta", "target_type": "fasta", "required": False},
+        ],
     )
-    docker = WritingDocker()
-    manager = _manager(tmp_path, tool, docker)
+
+
+def test_inputs_are_mounted_beside_work_and_linked_into_it(tmp_path):
+    """Docker Desktop on macOS refuses a file mount inside /work ("outside of
+    rootfs"), so the user's file is mounted at /inputs and its name in the work
+    directory links there: not copied, and never collected as an output."""
+
+    class LinkDocker(WritingDocker):
+        def __init__(self) -> None:
+            super().__init__()
+            self.link_at_start: str | None = None
+
+        def run(self, args, on_line) -> int:
+            link = _work_dir(args) / "input.fasta"
+            if link.is_symlink():
+                self.link_at_start = os.readlink(link)
+            return super().run(args, on_line)
+
+    docker = LinkDocker()
+    manager = _manager(tmp_path, _seq_tool(), docker)
     _keep_work(manager)
     source = tmp_path / "input.fasta"
     source.write_text(">a\nACGT\n")
     record = manager.start({"seq": [str(source)]}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 
+    finished = manager.get(record.id)
+    assert finished.status == "completed"
+    argv = docker.run_args[0]
+    assert f"type=bind,source={source},target=/inputs/input.fasta,readonly" in argv
+    assert not any("target=/work/" in arg for arg in argv)
+    assert docker.link_at_start == "/inputs/input.fasta"
+    assert [file.name for file in finished.files] == ["out.txt"]
+    assert not (_work_root(record) / "inputs").exists()
+    assert source.read_text() == ">a\nACGT\n"
+    assert finished.params["seq"] == "input.fasta"
+    # Kept for a rerun, which offers the very same files again.
+    assert finished.param_files == {"seq": [str(source)]}
+
+
+def test_windows_mounts_inputs_inside_work(tmp_path, monkeypatch):
+    """A symlink needs Developer Mode on Windows, where a file mount inside
+    /work works: the file is mounted under its name, nothing is linked."""
+    monkeypatch.setattr("cpg_runner.runs.LINK_INPUTS", False)
+    docker = WritingDocker()
+    manager = _manager(tmp_path, _seq_tool(), docker)
+    _keep_work(manager)
+    source = tmp_path / "input.fasta"
+    source.write_text(">a\nACGT\n")
+    record = manager.start({"seq": [str(source)]}, 1)
+    wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
+
+    assert manager.get(record.id).status == "completed"
     argv = docker.run_args[0]
     assert f"type=bind,source={source},target=/work/input.fasta,readonly" in argv
-
-    run_dir = _work_root(record)
-    # Nothing was copied and nothing linked: the file only exists in the
-    # container, where the mount puts it.
-    assert not (run_dir / "inputs").exists()
-    assert not (run_dir / "work" / "input.fasta").exists()
-    assert source.read_text() == ">a\nACGT\n"
-    assert manager.get(record.id).params["seq"] == "input.fasta"
-    # Kept for a rerun, which offers the very same files again.
-    assert manager.get(record.id).param_files == {"seq": [str(source)]}
+    work = _work_root(record) / "work"
+    assert not (work / "input.fasta").is_symlink()
+    assert not (work / "input.fasta").exists()
 
 
 def test_setup_files_are_rendered(tmp_path):
