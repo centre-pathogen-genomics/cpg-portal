@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
+import { hasPermission } from "@/lib/permissions"
 import { handleError } from "@/utils"
 import DeleteUser from "./DeleteUser"
 import EditUser from "./EditUser"
@@ -49,6 +50,9 @@ export const UserActionsMenu = ({ user }: UserActionsMenuProps) => {
   const { user: currentUser } = useAuth()
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
+  const canUpdate = hasPermission(currentUser, "users:update")
+  const canDelete = hasPermission(currentUser, "users:delete")
+  const canAllowlist = hasPermission(currentUser, "signup_allowlist:create")
   const domain = user.email.split("@").pop()?.toLowerCase() ?? ""
   // A validated email domain always has a dot, so it never names an
   // Object.prototype member.
@@ -98,6 +102,9 @@ export const UserActionsMenu = ({ user }: UserActionsMenuProps) => {
   if (user.id === currentUser?.id) {
     return null
   }
+  if (!canUpdate && !canDelete) {
+    return null
+  }
 
   return (
     <>
@@ -108,7 +115,7 @@ export const UserActionsMenu = ({ user }: UserActionsMenuProps) => {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {!user.is_active && (
+          {!user.is_active && canUpdate && (
             <>
               <DropdownMenuItem
                 disabled={approve.isPending}
@@ -120,17 +127,23 @@ export const UserActionsMenu = ({ user }: UserActionsMenuProps) => {
                 <Check />
                 Approve
               </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={approve.isPending}
-                onSelect={() => setConfirmDomainOpen(true)}
-              >
-                <ListPlus />
-                Approve and allowlist @{domain}
-              </DropdownMenuItem>
+              {canAllowlist && (
+                <DropdownMenuItem
+                  disabled={approve.isPending}
+                  onSelect={() => setConfirmDomainOpen(true)}
+                >
+                  <ListPlus />
+                  Approve and allowlist @{domain}
+                </DropdownMenuItem>
+              )}
             </>
           )}
-          <EditUser user={user} onSuccess={() => setOpen(false)} />
-          <DeleteUser id={user.id} onSuccess={() => setOpen(false)} />
+          {canUpdate && (
+            <EditUser user={user} onSuccess={() => setOpen(false)} />
+          )}
+          {canDelete && (
+            <DeleteUser id={user.id} onSuccess={() => setOpen(false)} />
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <ConfirmationDialog

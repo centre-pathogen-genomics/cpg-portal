@@ -99,6 +99,30 @@ export function StatsPanel({
   )
 }
 
+export function AdminSectionHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string
+  description?: string
+  actions?: React.ReactNode
+}) {
+  return (
+    <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 className="text-2xl font-bold">{title}</h2>
+        {description && (
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+            {description}
+          </p>
+        )}
+      </div>
+      {actions}
+    </div>
+  )
+}
+
 export function formatBytes(bytes: number) {
   if (!bytes) return "0 Bytes"
   const units = ["Bytes", "KB", "MB", "GB", "TB"]
@@ -108,10 +132,6 @@ export function formatBytes(bytes: number) {
   )
   return `${(bytes / 1024 ** unit).toFixed(2)} ${units[unit]}`
 }
-
-export type DrilldownSelection =
-  | { type: "user"; id: string; label: string }
-  | { type: "tool"; id: string; label: string }
 
 export type QuickDateFilter = "today" | "7d" | "30d" | "90d" | "all" | "custom"
 

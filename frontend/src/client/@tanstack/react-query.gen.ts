@@ -2,7 +2,7 @@
 
 import { type Options, LoginService, UsersService, UtilsService, ToolsService, DatabasesService, FilesService, RunsService, RunnerService, WebsocketsService, LlmService, SettingsService, StatsService, AdminService, RbacService, AllowlistService, BlocklistService } from '../sdk.gen';
 import { queryOptions, type UseMutationOptions, type DefaultError, infiniteQueryOptions, type InfiniteData } from '@tanstack/react-query';
-import type { LoginLoginAccessTokenData, LoginLoginAccessTokenError, LoginLoginAccessTokenResponse, LoginTestTokenData, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordError, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordError, LoginResetPasswordResponse, UsersReadUsersData, UsersCreateUserData, UsersCreateUserError, UsersCreateUserResponse, UsersDeleteUserMeData, UsersDeleteUserMeResponse, UsersReadUserMeData, UsersUpdateUserMeData, UsersUpdateUserMeError, UsersUpdateUserMeResponse, UsersConfirmEmailData, UsersConfirmEmailError, UsersConfirmEmailResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeError, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserError, UsersRegisterUserResponse, UsersActivateAccountData, UsersDeleteUserData, UsersDeleteUserError, UsersDeleteUserResponse, UsersReadUserByIdData, UsersUpdateUserData, UsersUpdateUserError, UsersUpdateUserResponse, UtilsTestEmailData, UtilsTestEmailError, UtilsTestEmailResponse, UtilsHealthCheckData, UtilsMaxUploadSizeData, ToolsReadToolsData, ToolsCreateToolData, ToolsCreateToolError, ToolsCreateToolResponse, ToolsReadToolByNameData, ToolsReadToolVersionsData, ToolsReadToolDatabasesData, ToolsAttachToolDatabaseData, ToolsAttachToolDatabaseError, ToolsAttachToolDatabaseResponse, ToolsDetachToolDatabaseData, ToolsDetachToolDatabaseError, ToolsDetachToolDatabaseResponse, ToolsUpdateToolDatabaseData, ToolsUpdateToolDatabaseError, ToolsUpdateToolDatabaseResponse, ToolsInstallToolDatabasesData, ToolsInstallToolDatabasesError, ToolsInstallToolDatabasesResponse, ToolsDownloadRunnerPackData, ToolsDeleteToolData, ToolsDeleteToolError, ToolsDeleteToolResponse, ToolsReadToolData, ToolsUpdateToolData, ToolsUpdateToolError, ToolsUpdateToolResponse, ToolsUnfavouriteToolData, ToolsUnfavouriteToolError, ToolsUnfavouriteToolResponse, ToolsFavouriteToolData, ToolsFavouriteToolError, ToolsFavouriteToolResponse, ToolsCreateToolVersionData, ToolsCreateToolVersionError, ToolsCreateToolVersionResponse, ToolsEnableToolData, ToolsEnableToolError, ToolsEnableToolResponse, ToolsDisableToolData, ToolsDisableToolError, ToolsDisableToolResponse, ToolsEnableLlmSummaryData, ToolsEnableLlmSummaryError, ToolsEnableLlmSummaryResponse, ToolsDisableLlmSummaryData, ToolsDisableLlmSummaryError, ToolsDisableLlmSummaryResponse, ToolsUpdateToolPostInstallData, ToolsUpdateToolPostInstallError, ToolsUpdateToolPostInstallResponse, ToolsInstallToolData, ToolsInstallToolError, ToolsInstallToolResponse, ToolsUninstallToolData, ToolsUninstallToolError, ToolsUninstallToolResponse, DatabasesReadDatabasesData, DatabasesCreateDatabaseData, DatabasesCreateDatabaseError, DatabasesCreateDatabaseResponse, DatabasesDeleteDatabaseData, DatabasesDeleteDatabaseError, DatabasesDeleteDatabaseResponse, DatabasesReadDatabaseData, DatabasesUpdateDatabaseData, DatabasesUpdateDatabaseError, DatabasesUpdateDatabaseResponse, DatabasesCreateDatabaseVersionData, DatabasesCreateDatabaseVersionError, DatabasesCreateDatabaseVersionResponse, DatabasesInstallDatabaseVersionData, DatabasesInstallDatabaseVersionError, DatabasesInstallDatabaseVersionResponse, DatabasesUninstallDatabaseVersionData, DatabasesUninstallDatabaseVersionError, DatabasesUninstallDatabaseVersionResponse, DatabasesDeleteDatabaseVersionData, DatabasesDeleteDatabaseVersionError, DatabasesDeleteDatabaseVersionResponse, FilesDeleteFilesData, FilesDeleteFilesError, FilesReadFilesData, FilesUploadFileData, FilesUploadFileError, FilesUploadFileResponse, FilesGetFilesAllowedTypesData, FilesGetCurrentFileTypesData, FilesGetFilesStatsData, FilesCreatePairData, FilesCreatePairError, FilesCreatePairResponse, FilesCreateGroupData, FilesCreateGroupError, FilesCreateGroupResponse, FilesUngroupFileData, FilesUngroupFileError, FilesUngroupFileResponse, FilesDeleteFileData, FilesDeleteFileError, FilesReadFileData, FilesSaveFileData, FilesSaveFileError, FilesSaveFileResponse, FilesCopyFileData, FilesCopyFileError, FilesCopyFileResponse, FilesDownloadFileData, FilesGetDownloadTokenData, FilesGetBulkDownloadTokenData, FilesDownloadAllFilesWithTokenData, FilesRenameFileData, FilesRenameFileError, FilesRenameFileResponse, FilesDownloadFileWithTokenData, RunsDeleteRunsData, RunsDeleteRunsError, RunsDeleteRunsResponse, RunsReadRunsData, RunsCreateRunData, RunsCreateRunError, RunsCreateRunResponse, RunsReadRunToolNamesData, RunsCancelRunsData, RunsCancelRunsResponse, RunsReadActiveRunsData, RunsDeleteRunData, RunsDeleteRunError, RunsDeleteRunResponse, RunsReadRunData, RunsCancelRunData, RunsCancelRunError, RunsCancelRunResponse, RunsRenameRunData, RunsRenameRunError, RunsRenameRunResponse, RunsUpdateRunNotesData, RunsUpdateRunNotesError, RunsUpdateRunNotesResponse, RunsToggleRunSharingData, RunsToggleRunSharingError, RunsToggleRunSharingResponse, RunnerReadAppData, RunnerReadAppLatestData, RunnerReadPreviousAppData, RunnerReadRuntimeImageData, WebsocketsCreateWsTokenData, WebsocketsCreateWsTokenResponse, LlmGenerateRunSummaryData, LlmGenerateRunSummaryError, LlmGenerateRunSummaryResponse, SettingsReadQueueDrainStatusData, SettingsReadAppSettingsData, SettingsUpdateAppSettingsData, SettingsUpdateAppSettingsError, SettingsUpdateAppSettingsResponse, StatsGetSystemStatsData, StatsGetSystemStatsError, StatsGetSystemStatsResponse, StatsGetStatsSummaryData, StatsGetUserDetailStatsData, StatsGetUserDetailStatsError, StatsGetUserDetailStatsResponse, StatsGetToolDetailStatsData, StatsGetToolDetailStatsError, StatsGetToolDetailStatsResponse, AdminReadQueueStatusData, AdminPauseQueueData, AdminPauseQueueError, AdminPauseQueueResponse, AdminResumeQueueData, AdminResumeQueueResponse, RbacReadPermissionsData, RbacReadRolesData, RbacCreateRoleData, RbacCreateRoleError, RbacCreateRoleResponse, RbacDeleteRoleData, RbacDeleteRoleError, RbacDeleteRoleResponse, RbacUpdateRoleData, RbacUpdateRoleError, RbacUpdateRoleResponse, RbacReadRbacUsersData, RbacReadUserAccessData, RbacUpdateUserAccessData, RbacUpdateUserAccessError, RbacUpdateUserAccessResponse, AllowlistReadSignupAllowlistData, AllowlistCreateSignupAllowlistEntryData, AllowlistCreateSignupAllowlistEntryError, AllowlistCreateSignupAllowlistEntryResponse, AllowlistDeleteSignupAllowlistEntryData, AllowlistDeleteSignupAllowlistEntryError, AllowlistDeleteSignupAllowlistEntryResponse, BlocklistReadSignupBlocklistData, BlocklistCreateSignupBlocklistEntryData, BlocklistCreateSignupBlocklistEntryError, BlocklistCreateSignupBlocklistEntryResponse, BlocklistDeleteSignupBlocklistEntryData, BlocklistDeleteSignupBlocklistEntryError, BlocklistDeleteSignupBlocklistEntryResponse } from '../types.gen';
+import type { LoginLoginAccessTokenData, LoginLoginAccessTokenError, LoginLoginAccessTokenResponse, LoginTestTokenData, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordError, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordError, LoginResetPasswordResponse, UsersReadUsersData, UsersCreateUserData, UsersCreateUserError, UsersCreateUserResponse, UsersDeleteUserMeData, UsersDeleteUserMeResponse, UsersReadUserMeData, UsersUpdateUserMeData, UsersUpdateUserMeError, UsersUpdateUserMeResponse, UsersConfirmEmailData, UsersConfirmEmailError, UsersConfirmEmailResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeError, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserError, UsersRegisterUserResponse, UsersActivateAccountData, UsersDeleteUserData, UsersDeleteUserError, UsersDeleteUserResponse, UsersReadUserByIdData, UsersUpdateUserData, UsersUpdateUserError, UsersUpdateUserResponse, UtilsTestEmailData, UtilsTestEmailError, UtilsTestEmailResponse, UtilsHealthCheckData, UtilsMaxUploadSizeData, ToolsReadToolsData, ToolsCreateToolData, ToolsCreateToolError, ToolsCreateToolResponse, ToolsReadToolByNameData, ToolsReadToolVersionsData, ToolsReadToolDatabasesData, ToolsAttachToolDatabaseData, ToolsAttachToolDatabaseError, ToolsAttachToolDatabaseResponse, ToolsDetachToolDatabaseData, ToolsDetachToolDatabaseError, ToolsDetachToolDatabaseResponse, ToolsUpdateToolDatabaseData, ToolsUpdateToolDatabaseError, ToolsUpdateToolDatabaseResponse, ToolsInstallToolDatabasesData, ToolsInstallToolDatabasesError, ToolsInstallToolDatabasesResponse, ToolsDownloadRunnerPackData, ToolsDeleteToolData, ToolsDeleteToolError, ToolsDeleteToolResponse, ToolsReadToolData, ToolsUpdateToolData, ToolsUpdateToolError, ToolsUpdateToolResponse, ToolsUnfavouriteToolData, ToolsUnfavouriteToolError, ToolsUnfavouriteToolResponse, ToolsFavouriteToolData, ToolsFavouriteToolError, ToolsFavouriteToolResponse, ToolsCreateToolVersionData, ToolsCreateToolVersionError, ToolsCreateToolVersionResponse, ToolsEnableToolData, ToolsEnableToolError, ToolsEnableToolResponse, ToolsDisableToolData, ToolsDisableToolError, ToolsDisableToolResponse, ToolsEnableLlmSummaryData, ToolsEnableLlmSummaryError, ToolsEnableLlmSummaryResponse, ToolsDisableLlmSummaryData, ToolsDisableLlmSummaryError, ToolsDisableLlmSummaryResponse, ToolsUpdateToolPostInstallData, ToolsUpdateToolPostInstallError, ToolsUpdateToolPostInstallResponse, ToolsInstallToolData, ToolsInstallToolError, ToolsInstallToolResponse, ToolsUninstallToolData, ToolsUninstallToolError, ToolsUninstallToolResponse, DatabasesReadDatabasesData, DatabasesCreateDatabaseData, DatabasesCreateDatabaseError, DatabasesCreateDatabaseResponse, DatabasesDeleteDatabaseData, DatabasesDeleteDatabaseError, DatabasesDeleteDatabaseResponse, DatabasesReadDatabaseData, DatabasesUpdateDatabaseData, DatabasesUpdateDatabaseError, DatabasesUpdateDatabaseResponse, DatabasesCreateDatabaseVersionData, DatabasesCreateDatabaseVersionError, DatabasesCreateDatabaseVersionResponse, DatabasesInstallDatabaseVersionData, DatabasesInstallDatabaseVersionError, DatabasesInstallDatabaseVersionResponse, DatabasesUninstallDatabaseVersionData, DatabasesUninstallDatabaseVersionError, DatabasesUninstallDatabaseVersionResponse, DatabasesDeleteDatabaseVersionData, DatabasesDeleteDatabaseVersionError, DatabasesDeleteDatabaseVersionResponse, FilesDeleteFilesData, FilesDeleteFilesError, FilesReadFilesData, FilesUploadFileData, FilesUploadFileError, FilesUploadFileResponse, FilesGetFilesAllowedTypesData, FilesGetCurrentFileTypesData, FilesGetFilesStatsData, FilesCreatePairData, FilesCreatePairError, FilesCreatePairResponse, FilesCreateGroupData, FilesCreateGroupError, FilesCreateGroupResponse, FilesUngroupFileData, FilesUngroupFileError, FilesUngroupFileResponse, FilesDeleteFileData, FilesDeleteFileError, FilesReadFileData, FilesSaveFileData, FilesSaveFileError, FilesSaveFileResponse, FilesCopyFileData, FilesCopyFileError, FilesCopyFileResponse, FilesDownloadFileData, FilesGetDownloadTokenData, FilesGetBulkDownloadTokenData, FilesDownloadAllFilesWithTokenData, FilesRenameFileData, FilesRenameFileError, FilesRenameFileResponse, FilesDownloadFileWithTokenData, RunsDeleteRunsData, RunsDeleteRunsError, RunsDeleteRunsResponse, RunsReadRunsData, RunsCreateRunData, RunsCreateRunError, RunsCreateRunResponse, RunsReadRunToolNamesData, RunsCancelRunsData, RunsCancelRunsResponse, RunsReadActiveRunsData, RunsDeleteRunData, RunsDeleteRunError, RunsDeleteRunResponse, RunsReadRunData, RunsCancelRunData, RunsCancelRunError, RunsCancelRunResponse, RunsRenameRunData, RunsRenameRunError, RunsRenameRunResponse, RunsUpdateRunNotesData, RunsUpdateRunNotesError, RunsUpdateRunNotesResponse, RunsToggleRunSharingData, RunsToggleRunSharingError, RunsToggleRunSharingResponse, RunnerReadAppData, RunnerReadAppLatestData, RunnerReadPreviousAppData, RunnerReadRuntimeImageData, WebsocketsCreateWsTokenData, WebsocketsCreateWsTokenResponse, LlmGenerateRunSummaryData, LlmGenerateRunSummaryError, LlmGenerateRunSummaryResponse, SettingsReadQueueDrainStatusData, SettingsReadAppSettingsData, SettingsUpdateAppSettingsData, SettingsUpdateAppSettingsError, SettingsUpdateAppSettingsResponse, StatsGetSystemStatsData, StatsGetSystemStatsError, StatsGetSystemStatsResponse, StatsGetStatsSummaryData, StatsGetUserDetailStatsData, StatsGetUserDetailStatsError, StatsGetUserDetailStatsResponse, StatsGetToolDetailStatsData, StatsGetToolDetailStatsError, StatsGetToolDetailStatsResponse, AdminReadQueueStatusData, AdminPauseQueueData, AdminPauseQueueError, AdminPauseQueueResponse, AdminResumeQueueData, AdminResumeQueueResponse, AdminReadAdminRunsData, AdminReadAdminRunsError, AdminReadAdminRunsResponse, AdminReadAdminRunBreakdownData, AdminReadAdminRunBreakdownError, AdminReadAdminRunBreakdownResponse, AdminReadAdminRunFactsData, RbacReadPermissionsData, RbacReadRolesData, RbacCreateRoleData, RbacCreateRoleError, RbacCreateRoleResponse, RbacDeleteRoleData, RbacDeleteRoleError, RbacDeleteRoleResponse, RbacUpdateRoleData, RbacUpdateRoleError, RbacUpdateRoleResponse, RbacReadRbacUsersData, RbacReadUserAccessData, RbacUpdateUserAccessData, RbacUpdateUserAccessError, RbacUpdateUserAccessResponse, AllowlistReadSignupAllowlistData, AllowlistCreateSignupAllowlistEntryData, AllowlistCreateSignupAllowlistEntryError, AllowlistCreateSignupAllowlistEntryResponse, AllowlistDeleteSignupAllowlistEntryData, AllowlistDeleteSignupAllowlistEntryError, AllowlistDeleteSignupAllowlistEntryResponse, BlocklistReadSignupBlocklistData, BlocklistCreateSignupBlocklistEntryData, BlocklistCreateSignupBlocklistEntryError, BlocklistCreateSignupBlocklistEntryResponse, BlocklistDeleteSignupBlocklistEntryData, BlocklistDeleteSignupBlocklistEntryError, BlocklistDeleteSignupBlocklistEntryResponse } from '../types.gen';
 import type { AxiosError } from 'axios';
 import { client as _heyApiClient } from '../client.gen';
 
@@ -2584,6 +2584,10 @@ export const getSystemStatsQueryKey = (options?: Options<StatsGetSystemStatsData
 
 /**
  * Get System Stats
+ * Aggregate portal statistics for the admin dashboard.
+ *
+ * Covers users, files, runs and tools, plus the newest runs, optionally
+ * limited to a date range.
  */
 export const getSystemStatsOptions = (options?: Options<StatsGetSystemStatsData>) => {
     return queryOptions({
@@ -2635,6 +2639,10 @@ export const getSystemStatsInfiniteQueryKey = (options?: Options<StatsGetSystemS
 
 /**
  * Get System Stats
+ * Aggregate portal statistics for the admin dashboard.
+ *
+ * Covers users, files, runs and tools, plus the newest runs, optionally
+ * limited to a date range.
  */
 export const getSystemStatsInfiniteOptions = (options?: Options<StatsGetSystemStatsData>) => {
     return infiniteQueryOptions<StatsGetSystemStatsResponse, AxiosError<StatsGetSystemStatsError>, InfiniteData<StatsGetSystemStatsResponse>, QueryKey<Options<StatsGetSystemStatsData>>, string | null | Pick<QueryKey<Options<StatsGetSystemStatsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
@@ -2664,6 +2672,7 @@ export const getStatsSummaryQueryKey = (options?: Options<StatsGetStatsSummaryDa
 
 /**
  * Get Stats Summary
+ * Portal totals for compact widgets.
  */
 export const getStatsSummaryOptions = (options?: Options<StatsGetStatsSummaryData>) => {
     return queryOptions({
@@ -2684,6 +2693,9 @@ export const getUserDetailStatsQueryKey = (options: Options<StatsGetUserDetailSt
 
 /**
  * Get User Detail Stats
+ * One user's runs, storage and favourite tools.
+ *
+ * Drives the dashboard user drilldown.
  */
 export const getUserDetailStatsOptions = (options: Options<StatsGetUserDetailStatsData>) => {
     return queryOptions({
@@ -2704,6 +2716,9 @@ export const getUserDetailStatsInfiniteQueryKey = (options: Options<StatsGetUser
 
 /**
  * Get User Detail Stats
+ * One user's runs, storage and favourite tools.
+ *
+ * Drives the dashboard user drilldown.
  */
 export const getUserDetailStatsInfiniteOptions = (options: Options<StatsGetUserDetailStatsData>) => {
     return infiniteQueryOptions<StatsGetUserDetailStatsResponse, AxiosError<StatsGetUserDetailStatsError>, InfiniteData<StatsGetUserDetailStatsResponse>, QueryKey<Options<StatsGetUserDetailStatsData>>, string | null | Pick<QueryKey<Options<StatsGetUserDetailStatsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
@@ -2733,6 +2748,9 @@ export const getToolDetailStatsQueryKey = (options: Options<StatsGetToolDetailSt
 
 /**
  * Get Tool Detail Stats
+ * One tool's runs and top users across every version.
+ *
+ * Drives the dashboard tool drilldown.
  */
 export const getToolDetailStatsOptions = (options: Options<StatsGetToolDetailStatsData>) => {
     return queryOptions({
@@ -2753,6 +2771,9 @@ export const getToolDetailStatsInfiniteQueryKey = (options: Options<StatsGetTool
 
 /**
  * Get Tool Detail Stats
+ * One tool's runs and top users across every version.
+ *
+ * Drives the dashboard tool drilldown.
  */
 export const getToolDetailStatsInfiniteOptions = (options: Options<StatsGetToolDetailStatsData>) => {
     return infiniteQueryOptions<StatsGetToolDetailStatsResponse, AxiosError<StatsGetToolDetailStatsError>, InfiniteData<StatsGetToolDetailStatsResponse>, QueryKey<Options<StatsGetToolDetailStatsData>>, string | null | Pick<QueryKey<Options<StatsGetToolDetailStatsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
@@ -2782,6 +2803,7 @@ export const readQueueStatusQueryKey = (options?: Options<AdminReadQueueStatusDa
 
 /**
  * Read Queue Status
+ * Read the run queue state and worker CPU usage.
  */
 export const readQueueStatusOptions = (options?: Options<AdminReadQueueStatusData>) => {
     return queryOptions({
@@ -2802,6 +2824,7 @@ export const pauseQueueQueryKey = (options: Options<AdminPauseQueueData>) => cre
 
 /**
  * Pause Queue
+ * Drain the queue: running runs finish, pending ones wait.
  */
 export const pauseQueueOptions = (options: Options<AdminPauseQueueData>) => {
     return queryOptions({
@@ -2820,6 +2843,7 @@ export const pauseQueueOptions = (options: Options<AdminPauseQueueData>) => {
 
 /**
  * Pause Queue
+ * Drain the queue: running runs finish, pending ones wait.
  */
 export const pauseQueueMutation = (options?: Partial<Options<AdminPauseQueueData>>): UseMutationOptions<AdminPauseQueueResponse, AxiosError<AdminPauseQueueError>, Options<AdminPauseQueueData>> => {
     const mutationOptions: UseMutationOptions<AdminPauseQueueResponse, AxiosError<AdminPauseQueueError>, Options<AdminPauseQueueData>> = {
@@ -2839,6 +2863,7 @@ export const resumeQueueQueryKey = (options?: Options<AdminResumeQueueData>) => 
 
 /**
  * Resume Queue
+ * Accept runs again and dispatch what waited while paused.
  */
 export const resumeQueueOptions = (options?: Options<AdminResumeQueueData>) => {
     return queryOptions({
@@ -2857,6 +2882,7 @@ export const resumeQueueOptions = (options?: Options<AdminResumeQueueData>) => {
 
 /**
  * Resume Queue
+ * Accept runs again and dispatch what waited while paused.
  */
 export const resumeQueueMutation = (options?: Partial<Options<AdminResumeQueueData>>): UseMutationOptions<AdminResumeQueueResponse, AxiosError<DefaultError>, Options<AdminResumeQueueData>> => {
     const mutationOptions: UseMutationOptions<AdminResumeQueueResponse, AxiosError<DefaultError>, Options<AdminResumeQueueData>> = {
@@ -2870,6 +2896,142 @@ export const resumeQueueMutation = (options?: Partial<Options<AdminResumeQueueDa
         }
     };
     return mutationOptions;
+};
+
+export const readAdminRunsQueryKey = (options?: Options<AdminReadAdminRunsData>) => createQueryKey('adminReadAdminRuns', options);
+
+/**
+ * Read Admin Runs
+ * Page through every user's runs with filters, plus a summary.
+ *
+ * A dedicated ``runs:read_all`` grant covers the row-level view; the
+ * aggregate stats stay on ``stats:read``.
+ */
+export const readAdminRunsOptions = (options?: Options<AdminReadAdminRunsData>) => {
+    return queryOptions({
+        queryFn: async ({ queryKey, signal }) => {
+            const { data } = await AdminService.readAdminRuns({
+                ...options,
+                ...queryKey[0],
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: readAdminRunsQueryKey(options)
+    });
+};
+
+export const readAdminRunsInfiniteQueryKey = (options?: Options<AdminReadAdminRunsData>): QueryKey<Options<AdminReadAdminRunsData>> => createQueryKey('adminReadAdminRuns', options, true);
+
+/**
+ * Read Admin Runs
+ * Page through every user's runs with filters, plus a summary.
+ *
+ * A dedicated ``runs:read_all`` grant covers the row-level view; the
+ * aggregate stats stay on ``stats:read``.
+ */
+export const readAdminRunsInfiniteOptions = (options?: Options<AdminReadAdminRunsData>) => {
+    return infiniteQueryOptions<AdminReadAdminRunsResponse, AxiosError<AdminReadAdminRunsError>, InfiniteData<AdminReadAdminRunsResponse>, QueryKey<Options<AdminReadAdminRunsData>>, string | null | Pick<QueryKey<Options<AdminReadAdminRunsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<AdminReadAdminRunsData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    start: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await AdminService.readAdminRuns({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: readAdminRunsInfiniteQueryKey(options)
+    });
+};
+
+export const readAdminRunBreakdownQueryKey = (options?: Options<AdminReadAdminRunBreakdownData>) => createQueryKey('adminReadAdminRunBreakdown', options);
+
+/**
+ * Read Admin Run Breakdown
+ * Group the filtered runs by owner, tool, status or day.
+ *
+ * The same filters as the ledger, so a clicked group narrows to its rows.
+ */
+export const readAdminRunBreakdownOptions = (options?: Options<AdminReadAdminRunBreakdownData>) => {
+    return queryOptions({
+        queryFn: async ({ queryKey, signal }) => {
+            const { data } = await AdminService.readAdminRunBreakdown({
+                ...options,
+                ...queryKey[0],
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: readAdminRunBreakdownQueryKey(options)
+    });
+};
+
+export const readAdminRunBreakdownInfiniteQueryKey = (options?: Options<AdminReadAdminRunBreakdownData>): QueryKey<Options<AdminReadAdminRunBreakdownData>> => createQueryKey('adminReadAdminRunBreakdown', options, true);
+
+/**
+ * Read Admin Run Breakdown
+ * Group the filtered runs by owner, tool, status or day.
+ *
+ * The same filters as the ledger, so a clicked group narrows to its rows.
+ */
+export const readAdminRunBreakdownInfiniteOptions = (options?: Options<AdminReadAdminRunBreakdownData>) => {
+    return infiniteQueryOptions<AdminReadAdminRunBreakdownResponse, AxiosError<AdminReadAdminRunBreakdownError>, InfiniteData<AdminReadAdminRunBreakdownResponse>, QueryKey<Options<AdminReadAdminRunBreakdownData>>, string | null | Pick<QueryKey<Options<AdminReadAdminRunBreakdownData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<AdminReadAdminRunBreakdownData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    start: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await AdminService.readAdminRunBreakdown({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: readAdminRunBreakdownInfiniteQueryKey(options)
+    });
+};
+
+export const readAdminRunFactsQueryKey = (options: Options<AdminReadAdminRunFactsData>) => createQueryKey('adminReadAdminRunFacts', options);
+
+/**
+ * Read Admin Run Facts
+ * One run's facts for the ledger's detail panel.
+ *
+ * Names, timings, sizes and parameter keys; never values, stdout, the
+ * command, notes, metrics or output files.
+ */
+export const readAdminRunFactsOptions = (options: Options<AdminReadAdminRunFactsData>) => {
+    return queryOptions({
+        queryFn: async ({ queryKey, signal }) => {
+            const { data } = await AdminService.readAdminRunFacts({
+                ...options,
+                ...queryKey[0],
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: readAdminRunFactsQueryKey(options)
+    });
 };
 
 export const readPermissionsQueryKey = (options?: Options<RbacReadPermissionsData>) => createQueryKey('rbacReadPermissions', options);

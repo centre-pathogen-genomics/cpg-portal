@@ -35,7 +35,9 @@ import { Input } from "@/components/ui/input"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
+import { hasPermission } from "@/lib/permissions"
 import { handleError } from "@/utils"
 
 const formSchema = z.object({
@@ -61,6 +63,7 @@ const CreateTool = ({ variant = "dialog" }: CreateToolProps) => {
   const [jsonConfig, setJsonConfig] = useState(defaultJsonConfig)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { user } = useAuth()
   const { showSuccessToast, showErrorToast } = useCustomToast()
 
   const form = useForm<FormData>({
@@ -86,9 +89,19 @@ const CreateTool = ({ variant = "dialog" }: CreateToolProps) => {
       form.reset()
       setJsonConfig(defaultJsonConfig)
       setIsOpen(false)
+      // Editing needs tools:update; a create-only role lands on the tool page.
+      if (hasPermission(user, "tools:update")) {
+        navigate({
+          to: "/tools/$name/edit",
+          params: { name: tool.name },
+          resetScroll: true,
+        })
+        return
+      }
       navigate({
-        to: "/tools/$name/edit",
+        to: "/tools/$name",
         params: { name: tool.name },
+        search: { version: tool.version ?? "" },
         resetScroll: true,
       })
     },

@@ -10,6 +10,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { canAccessAdmin } from "@/lib/admin"
 import { hasPermission } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import Logo from "/assets/images/cpg-logo.png"
@@ -42,7 +43,7 @@ function MainMenuBar() {
     : [{ title: "About", path: "/about" }]
 
   const items = [...userItems]
-  if (currentUser?.is_superuser) {
+  if (canAccessAdmin(currentUser)) {
     items.push({ title: "Admin", path: "/admin" })
   }
   if (hasPermission(currentUser, "rbac:read")) {

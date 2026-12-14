@@ -1,6 +1,6 @@
 # Admin Stats API Documentation
 
-The Stats API provides comprehensive system statistics for the admin panel. **All endpoints require superuser privileges.**
+The Stats API provides comprehensive system statistics for the admin panel. All endpoints require the `stats:read` permission. Superusers hold every permission.
 
 ## Endpoints
 
@@ -9,7 +9,7 @@ The Stats API provides comprehensive system statistics for the admin panel. **Al
 Returns comprehensive system statistics for admin panel monitoring.
 
 **Authentication:** Required  
-**Permissions:** Superuser only
+**Permissions:** `stats:read`
 
 **Response:**
 ```json
@@ -18,6 +18,7 @@ Returns comprehensive system statistics for admin panel monitoring.
     "total": 150,
     "active": 142,
     "superusers": 3,
+    "pending": 8,
     "active_last_30_days": 89
   },
   "files": {
@@ -77,7 +78,19 @@ Returns comprehensive system statistics for admin panel monitoring.
       "Bowtie2": 58,
       "SAMtools": 52
     }
-  }
+  },
+  "recent_runs": [
+    {
+      "id": "0b7f...",
+      "name": "QC run",
+      "tool_name": "FastQC",
+      "owner_email": "alice@uni.edu",
+      "status": "completed",
+      "created_at": "2026-12-10T09:12:00",
+      "started_at": "2026-12-10T09:12:05",
+      "finished_at": "2026-12-10T09:14:10"
+    }
+  ]
 }
 ```
 
@@ -86,7 +99,7 @@ Returns comprehensive system statistics for admin panel monitoring.
 Returns a condensed summary of key system statistics for admin dashboard widgets.
 
 **Authentication:** Required  
-**Permissions:** Superuser only
+**Permissions:** `stats:read`
 
 **Response:**
 ```json
@@ -131,6 +144,7 @@ Returns a condensed summary of key system statistics for admin dashboard widgets
 - `total`: Total number of registered users
 - `active`: Users with `is_active = true`
 - `superusers`: Users with superuser privileges
+- `pending`: Confirmed accounts waiting for an admin to activate them
 - `active_last_30_days`: Users who created runs in the last 30 days
 
 ### File Statistics
@@ -162,6 +176,11 @@ Returns a condensed summary of key system statistics for admin dashboard widgets
 - `most_popular`: Top 10 tool names by run count, summed across all versions
 - `most_favourited`: Top 10 tool names by favourite count, summed across all versions
 
+### Recent Runs
+- Newest 10 runs across every owner and tool, limited to the date range when one
+  is given. Each entry carries the run id, name, tool name, owner email, status
+  and timestamps.
+
 ## Use Cases
 
 1. **Admin Dashboard**: Display key system metrics and health indicators
@@ -173,5 +192,27 @@ Returns a condensed summary of key system statistics for admin dashboard widgets
 ## Security
 
 - **Authentication Required**: All endpoints require valid authentication
-- **Superuser Only**: Both endpoints require superuser privileges (403 error for non-superusers)
+- **Permission Checked**: Both endpoints require `stats:read`; a role or a
+  direct grant can provide it (403 error without it)
 - **Admin Panel Focused**: Designed specifically for administrative monitoring and management
+
+## Run ledger (admin)
+
+The row-level view behind the dashboard aggregates. All three endpoints require
+the separate `runs:read_all` permission — `stats:read` alone does **not** open
+them, so a dashboard viewer cannot browse every user's runs.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/admin/runs/` | Paged rows with filters `start`, `end`, `owner_id`, `tool_name`, `statuses`, `name`, `order_by`, `skip`, `limit`, plus a summary (counts by status, success rate, average/p50/p95 duration, CPU seconds, recorded input bytes) over the same filters. |
+| `GET /api/v1/admin/runs/breakdown` | The same filters grouped by `owner`, `tool`, `status` or `day`; each item carries count, failures, success rate and CPU seconds. |
+| `GET /api/v1/admin/runs/{run_id}/facts` | One run's names, timings, sizes, parameter **keys**, database selections and the input-file snapshot from `run_record`. |
+
+Facts deliberately exclude parameter values, stdout, the command, notes,
+metrics and output files. Opening `/runs/{id}` and its logs remains
+owner-or-shared; the ledger never grants owners' mutations (cancel, rename,
+share, delete) to its viewers.
+
+Input metadata is written to `run_record` when a run finishes; in-flight rows
+show no input snapshot. Indexes on `run(created_at)`, `(owner_id, created_at)`,
+`(tool_id, created_at)` and `(status, created_at)` back the filters.

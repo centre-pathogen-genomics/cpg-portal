@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { Plus, Trash2 } from "lucide-react"
 import { type FormEvent, useDeferredValue, useState } from "react"
 
@@ -20,6 +21,7 @@ import {
   readSignupBlocklistOptions,
   readSignupBlocklistQueryKey,
 } from "@/client/@tanstack/react-query.gen"
+import { AdminSectionHeader } from "@/components/Admin/shared"
 import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -32,7 +34,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
+import { hasPermission } from "@/lib/permissions"
 import { handleError, humanReadableDate } from "@/utils"
 
 type PatternEntry = SignupAllowlistEntryPublic | SignupBlocklistEntryPublic
@@ -209,6 +213,7 @@ function PatternTable({
   query,
   onQuery,
   onSkip,
+  canDelete,
 }: {
   config: PatternConfig
   entries: PatternEntry[]
@@ -218,6 +223,7 @@ function PatternTable({
   query: string
   onQuery: (value: string) => void
   onSkip: (value: number) => void
+  canDelete: boolean
 }) {
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
@@ -259,9 +265,11 @@ function PatternTable({
               <TableHead>Matches</TableHead>
               <TableHead>Note</TableHead>
               <TableHead>Added</TableHead>
-              <TableHead>
-                <span className="sr-only">Actions</span>
-              </TableHead>
+              {canDelete && (
+                <TableHead>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -280,17 +288,19 @@ function PatternTable({
                   {entry.note}
                 </TableCell>
                 <TableCell>{humanReadableDate(entry.created_at)}</TableCell>
-                <TableCell className="text-right">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Remove ${entry.pattern}`}
-                    onClick={() => setToDelete(entry)}
-                  >
-                    <Trash2 />
-                  </Button>
-                </TableCell>
+                {canDelete && (
+                  <TableCell className="text-right">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Remove ${entry.pattern}`}
+                      onClick={() => setToDelete(entry)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </TableCell>
+                )}
               </TableRow>
             ))}
           </TableBody>
@@ -336,7 +346,7 @@ function PatternTable({
   )
 }
 
-function AllowlistTable() {
+function AllowlistTable({ canDelete }: { canDelete: boolean }) {
   const [skip, setSkip] = useState(0)
   const [query, setQuery] = useState("")
   const deferredQuery = useDeferredValue(query)
@@ -363,11 +373,12 @@ function AllowlistTable() {
         setSkip(0)
       }}
       onSkip={setSkip}
+      canDelete={canDelete}
     />
   )
 }
 
-function BlocklistTable() {
+function BlocklistTable({ canDelete }: { canDelete: boolean }) {
   const [skip, setSkip] = useState(0)
   const [query, setQuery] = useState("")
   const deferredQuery = useDeferredValue(query)
@@ -394,6 +405,7 @@ function BlocklistTable() {
         setSkip(0)
       }}
       onSkip={setSkip}
+      canDelete={canDelete}
     />
   )
 }
@@ -403,19 +415,58 @@ export default function SignupPatternPanel({
 }: {
   mode: "allow" | "block"
 }) {
+  const { user } = useAuth()
   const config = CONFIG[mode]
+  const resource = mode === "allow" ? "signup_allowlist" : "signup_blocklist"
+  const canCreate = hasPermission(user, `${resource}:create`)
+  const canDelete = hasPermission(user, `${resource}:delete`)
+  const canReadAllowlist = hasPermission(user, "signup_allowlist:read")
+  const canReadBlocklist = hasPermission(user, "signup_blocklist:read")
+
   return (
-    <section>
-      <div className="mb-6">
-        <h2 className="text-xl font-semibold tracking-tight">
-          {config.heading}
-        </h2>
-        <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-          {config.description}
-        </p>
-      </div>
-      <AddEntryForm config={config} />
-      {mode === "allow" ? <AllowlistTable /> : <BlocklistTable />}
+    <section className="mt-6">
+      <AdminSectionHeader
+        title={config.heading}
+        description={config.description}
+        actions={
+          canReadAllowlist &&
+          canReadBlocklist && (
+            <nav
+              className="inline-flex rounded-lg border bg-muted/40 p-1"
+              aria-label="Signup lists"
+            >
+              <Link
+                to="/admin/signup/allowlist"
+                className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                activeProps={{
+                  className:
+                    "rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground shadow-sm",
+                  "aria-current": "page",
+                }}
+              >
+                Allowlist
+              </Link>
+              <Link
+                to="/admin/signup/blocklist"
+                className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                activeProps={{
+                  className:
+                    "rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground shadow-sm",
+                  "aria-current": "page",
+                }}
+              >
+                Blocklist
+              </Link>
+            </nav>
+          )
+        }
+      />
+      {canCreate && <AddEntryForm config={config} />}
+      {mode === "allow" ? (
+        <AllowlistTable canDelete={canDelete} />
+      ) : (
+        <BlocklistTable canDelete={canDelete} />
+      )}
     </section>
   )
 }

@@ -14,6 +14,7 @@ import {
 import CreateTool from "@/components/Admin/CreateTool"
 import DatabasesSection from "@/components/Admin/DatabasesSection"
 import {
+  AdminSectionHeader,
   formatDateTime,
   StatsPanel,
   StatValue,
@@ -22,11 +23,15 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
+import { hasPermission } from "@/lib/permissions"
 
 function QueueControls() {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const showToast = useCustomToast()
+  const canUpdate = hasPermission(user, "admin:update")
   const [reason, setReason] = useState("")
   const { data, isLoading } = useQuery({
     ...readQueueStatusOptions(),
@@ -95,54 +100,62 @@ function QueueControls() {
             {data.queue_pause_reason}
           </p>
         )}
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <Input
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="Drain reason"
-            disabled={data?.queue_paused || isBusy}
-          />
-          {data?.queue_paused ? (
-            <Button
-              type="button"
-              onClick={() => resumeMutation.mutate({})}
-              disabled={isBusy}
-            >
-              {resumeMutation.isPending ? (
-                <LoaderCircle className="animate-spin" />
-              ) : (
-                <Play />
-              )}
-              Resume
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                pauseMutation.mutate({
-                  body: { reason: reason.trim() || null },
-                })
-              }
-              disabled={isBusy}
-            >
-              {pauseMutation.isPending ? (
-                <LoaderCircle className="animate-spin" />
-              ) : (
-                <Pause />
-              )}
-              Drain
-            </Button>
-          )}
-        </div>
+        {canUpdate ? (
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <Input
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Drain reason"
+              disabled={data?.queue_paused || isBusy}
+            />
+            {data?.queue_paused ? (
+              <Button
+                type="button"
+                onClick={() => resumeMutation.mutate({})}
+                disabled={isBusy}
+              >
+                {resumeMutation.isPending ? (
+                  <LoaderCircle className="animate-spin" />
+                ) : (
+                  <Play />
+                )}
+                Resume
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  pauseMutation.mutate({
+                    body: { reason: reason.trim() || null },
+                  })
+                }
+                disabled={isBusy}
+              >
+                {pauseMutation.isPending ? (
+                  <LoaderCircle className="animate-spin" />
+                ) : (
+                  <Pause />
+                )}
+                Drain
+              </Button>
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Pausing and resuming needs the admin:update permission.
+          </p>
+        )}
       </div>
     </StatsPanel>
   )
 }
 
 function LlmSettingsPanel() {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const showToast = useCustomToast()
+  const canUpdate = hasPermission(user, "settings:update")
   const [model, setModel] = useState("")
   const { data, isLoading, isError } = useQuery(readAppSettingsOptions())
   const savedModel = data?.llm_model ?? ""
@@ -165,6 +178,7 @@ function LlmSettingsPanel() {
 
   const trimmedModel = model.trim()
   const canSave =
+    canUpdate &&
     trimmedModel.length > 0 &&
     trimmedModel !== savedModel &&
     !mutation.isPending
@@ -194,7 +208,7 @@ function LlmSettingsPanel() {
             id="llm-model"
             value={model}
             onChange={(event) => setModel(event.target.value)}
-            disabled={isLoading || mutation.isPending}
+            disabled={!canUpdate || isLoading || mutation.isPending}
             placeholder="gemini-2.5-flash"
           />
           {isError && (
@@ -207,36 +221,53 @@ function LlmSettingsPanel() {
           <Save />
           Save Model
         </Button>
+        {!canUpdate && (
+          <p className="text-sm text-muted-foreground">
+            Editing the summary model needs the settings:update permission.
+          </p>
+        )}
       </form>
     </StatsPanel>
   )
 }
 
 export default function OperationsPanel() {
+  const { user } = useAuth()
+  const canCreateTool = hasPermission(user, "tools:create")
+  const canReadSettings = hasPermission(user, "settings:read")
+  const canReadQueue = hasPermission(user, "admin:read")
+  const canReadDatabases = hasPermission(user, "databases:read")
+  const hasControls = canCreateTool || canReadSettings || canReadQueue
+
   return (
     <>
-      <section>
-        <div className="mb-5">
-          <h2 className="text-2xl font-bold">Controls</h2>
-        </div>
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-          <StatsPanel title="Create Tool">
-            <CreateTool variant="panel" />
-          </StatsPanel>
-          <LlmSettingsPanel />
-          <QueueControls />
-        </div>
-      </section>
+      {hasControls && (
+        <section className="mt-6">
+          <AdminSectionHeader
+            title="Controls"
+            description="Queue state, tool creation and LLM settings."
+          />
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+            {canCreateTool && (
+              <StatsPanel title="Create Tool">
+                <CreateTool variant="panel" />
+              </StatsPanel>
+            )}
+            {canReadSettings && <LlmSettingsPanel />}
+            {canReadQueue && <QueueControls />}
+          </div>
+        </section>
+      )}
 
-      <section id="databases" className="mt-8">
-        <div className="mb-5">
-          <h2 className="text-2xl font-bold">Databases</h2>
-          <p className="text-sm text-muted-foreground">
-            Create, install and update reference databases shared by tools.
-          </p>
-        </div>
-        <DatabasesSection />
-      </section>
+      {canReadDatabases && (
+        <section id="databases" className="mt-8">
+          <AdminSectionHeader
+            title="Databases"
+            description="Create, install and update reference databases shared by tools."
+          />
+          <DatabasesSection />
+        </section>
+      )}
     </>
   )
 }

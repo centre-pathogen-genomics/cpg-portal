@@ -42,7 +42,7 @@ import {
 } from "@/components/ui/accordion"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -62,7 +62,9 @@ import {
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
+import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
+import { hasPermission } from "@/lib/permissions"
 import { handleError, humanReadableDateTime } from "@/utils"
 
 type DatabaseForm = {
@@ -100,8 +102,14 @@ type VersionTarget = {
  * them, and see which tools mount the database.
  */
 export default function DatabasesSection() {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const showToast = useCustomToast()
+  const canCreate = hasPermission(user, "databases:create")
+  const canUpdate = hasPermission(user, "databases:update")
+  const canDelete = hasPermission(user, "databases:delete")
+  const canEditTools = hasPermission(user, "tools:update")
+  const canDetach = hasPermission(user, "tools:delete")
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState<DatabaseForm>(EMPTY_FORM)
   const [editTarget, setEditTarget] = useState<DatabasePublic | null>(null)
@@ -292,22 +300,23 @@ export default function DatabasesSection() {
   return (
     <Card className="gap-0 rounded border-border py-0 shadow-sm">
       <CardHeader className="pt-6">
-        <CardTitle>Databases</CardTitle>
         <p className="text-sm text-muted-foreground">
           A database is a named dataset; each version is an immutable snapshot.
           Tools attach the database and use its newest installed version, so a
           new snapshot rolls out without touching every tool.
         </p>
-        <div className="col-start-2 row-span-2 row-start-1 self-start justify-self-end">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setCreateOpen(true)}
-          >
-            <Plus />
-            New database
-          </Button>
+        <div className="col-start-2 row-start-1 self-start justify-self-end">
+          {canCreate && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus />
+              New database
+            </Button>
+          )}
         </div>
       </CardHeader>
       <CardContent className="pb-6">
@@ -389,78 +398,96 @@ export default function DatabasesSection() {
                                   key={`${attachment.tool_id}-${attachment.mount_name}`}
                                   className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs"
                                 >
-                                  <Link
-                                    to="/tools/$name/edit"
-                                    params={{ name: attachment.tool_name }}
-                                    search={{
-                                      version: attachment.tool_version,
-                                    }}
-                                    className="font-medium hover:underline"
-                                  >
-                                    {attachment.tool_name}
-                                    {attachment.tool_version
-                                      ? ` v${attachment.tool_version}`
-                                      : ""}
-                                  </Link>
+                                  {canEditTools ? (
+                                    <Link
+                                      to="/tools/$name/edit"
+                                      params={{ name: attachment.tool_name }}
+                                      search={{
+                                        version: attachment.tool_version,
+                                      }}
+                                      className="font-medium hover:underline"
+                                    >
+                                      {attachment.tool_name}
+                                      {attachment.tool_version
+                                        ? ` v${attachment.tool_version}`
+                                        : ""}
+                                    </Link>
+                                  ) : (
+                                    <span className="font-medium">
+                                      {attachment.tool_name}
+                                      {attachment.tool_version
+                                        ? ` v${attachment.tool_version}`
+                                        : ""}
+                                    </span>
+                                  )}
                                   <span className="text-muted-foreground">
                                     /data/{attachment.mount_name}
                                   </span>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    className="h-6 px-1 text-xs text-destructive hover:text-destructive"
-                                    disabled={detachMutation.isPending}
-                                    onClick={() => setDetachTarget(attachment)}
-                                  >
-                                    Detach
-                                  </Button>
+                                  {canDetach && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-6 px-1 text-xs text-destructive hover:text-destructive"
+                                      disabled={detachMutation.isPending}
+                                      onClick={() =>
+                                        setDetachTarget(attachment)
+                                      }
+                                    >
+                                      Detach
+                                    </Button>
+                                  )}
                                 </span>
                               ))
                             )}
                           </div>
                         </div>
                         <div className="flex shrink-0 flex-wrap items-center gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={busy}
-                            title={
-                              busy
-                                ? "Wait for the current install to finish"
-                                : undefined
-                            }
-                            onClick={() => openVersionDialog(database)}
-                          >
-                            {database.versioning === "rolling"
-                              ? "Update to latest"
-                              : "Add version"}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setEditForm({
-                                name: database.name,
-                                description: database.description ?? "",
-                                installCommand: database.install_command,
-                                sizeBytes: database.size_bytes
-                                  ? String(database.size_bytes)
-                                  : "",
-                                updateIntervalDays:
-                                  database.update_interval_days
-                                    ? String(database.update_interval_days)
+                          {canCreate && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={busy}
+                              title={
+                                busy
+                                  ? "Wait for the current install to finish"
+                                  : undefined
+                              }
+                              onClick={() => openVersionDialog(database)}
+                            >
+                              {database.versioning === "rolling"
+                                ? "Update to latest"
+                                : "Add version"}
+                            </Button>
+                          )}
+                          {canUpdate && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setEditForm({
+                                  name: database.name,
+                                  description: database.description ?? "",
+                                  installCommand: database.install_command,
+                                  sizeBytes: database.size_bytes
+                                    ? String(database.size_bytes)
                                     : "",
-                                versioning: database.versioning,
-                                installVars: database.install_vars ?? [],
-                              })
-                              setEditTarget(database)
-                            }}
-                          >
-                            Edit
-                          </Button>
-                          {database.tools.length === 0 &&
+                                  updateIntervalDays:
+                                    database.update_interval_days
+                                      ? String(database.update_interval_days)
+                                      : "",
+                                  versioning: database.versioning,
+                                  installVars: database.install_vars ?? [],
+                                })
+                                setEditTarget(database)
+                              }}
+                            >
+                              Edit
+                            </Button>
+                          )}
+                          {canDelete &&
+                            database.tools.length === 0 &&
                             !database.versions.some(
                               (version) =>
                                 version.status === "installed" ||
@@ -528,38 +555,43 @@ export default function DatabasesSection() {
                                         {STATUS_LABEL[version.status]}
                                       </span>
                                     ) : version.status === "installed" ? (
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={uninstallMutation.isPending}
-                                        onClick={() =>
-                                          setUninstallTarget({
-                                            database,
-                                            version,
-                                          })
-                                        }
-                                      >
-                                        {database.versioning === "rolling"
-                                          ? "Uninstall and delete"
-                                          : "Uninstall"}
-                                      </Button>
+                                      canUpdate && (
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          disabled={uninstallMutation.isPending}
+                                          onClick={() =>
+                                            setUninstallTarget({
+                                              database,
+                                              version,
+                                            })
+                                          }
+                                        >
+                                          {database.versioning === "rolling"
+                                            ? "Uninstall and delete"
+                                            : "Uninstall"}
+                                        </Button>
+                                      )
                                     ) : (
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        disabled={installMutation.isPending}
-                                        onClick={() =>
-                                          setInstallTarget({
-                                            database,
-                                            version,
-                                          })
-                                        }
-                                      >
-                                        Install
-                                      </Button>
+                                      canUpdate && (
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          disabled={installMutation.isPending}
+                                          onClick={() =>
+                                            setInstallTarget({
+                                              database,
+                                              version,
+                                            })
+                                          }
+                                        >
+                                          Install
+                                        </Button>
+                                      )
                                     )}
-                                    {!versionBusy &&
+                                    {canDelete &&
+                                      !versionBusy &&
                                       version.status !== "installed" && (
                                         <Button
                                           type="button"

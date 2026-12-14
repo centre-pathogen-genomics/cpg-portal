@@ -48,6 +48,9 @@ def _queue_status(session: SessionDep) -> QueueStatus:
 
 @router.get("/queue", response_model=QueueStatus)
 def read_queue_status(session: SessionDep) -> QueueStatus:
+    """
+    Read the run queue state and worker CPU usage.
+    """
     return _queue_status(session)
 
 
@@ -56,6 +59,9 @@ def pause_queue(
     session: SessionDep,
     body: QueuePauseRequest,
 ) -> QueueStatus:
+    """
+    Drain the queue: running runs finish, pending ones wait.
+    """
     app_settings = get_or_create_app_settings(session)
     app_settings.queue_paused = True
     app_settings.queue_paused_at = datetime.utcnow()
@@ -67,6 +73,9 @@ def pause_queue(
 
 @router.post("/queue/resume", action="update", response_model=QueueStatus)
 async def resume_queue(session: SessionDep) -> QueueStatus:
+    """
+    Accept runs again and dispatch what waited while paused.
+    """
     app_settings = get_or_create_app_settings(session)
     app_settings.queue_paused = False
     app_settings.queue_paused_at = None
