@@ -2413,6 +2413,10 @@ export const readRuntimeImageQueryKey = (options: Options<RunnerReadRuntimeImage
 /**
  * Read Runtime Image
  * Download the image the app loads before it can run a tool.
+ *
+ * The archive's checksum rides along in `X-Checksum-SHA256`: a pack pins the
+ * checksum of the image served when it was downloaded, so an app verifies a
+ * runtime rebuilt since against what is served now.
  */
 export const readRuntimeImageOptions = (options: Options<RunnerReadRuntimeImageData>) => {
     return queryOptions({

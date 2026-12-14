@@ -553,6 +553,8 @@ def test_runtime_image_is_served(
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/x-tar"
     assert response.content == b"image"
+    # What the app verifies the download against, whatever its pack pinned.
+    assert response.headers["x-checksum-sha256"] == SHA
 
 
 def test_runtime_image_rejects_an_unknown_arch(

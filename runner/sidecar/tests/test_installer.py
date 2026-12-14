@@ -1,6 +1,11 @@
 """The installer follows the pack on disk, not the one read at startup."""
 
+import hashlib
+from contextlib import contextmanager
 from pathlib import Path
+
+import httpx
+import pytest
 
 from cpg_runner.config import Resources
 from cpg_runner.installer import Installer
@@ -39,6 +44,57 @@ def _installer(
         databases=make_databases(tmp_path, tool_id=resources.tool.id),
     )
     return installer, docker, store
+
+
+def _serve_runtime(monkeypatch, body: bytes, headers: dict[str, str]) -> None:
+    """Answer the runtime image download with ``body`` and ``headers``."""
+
+    class Response:
+        def __init__(self) -> None:
+            self.headers = httpx.Headers(headers)
+
+        def raise_for_status(self) -> None:
+            pass
+
+        def iter_bytes(self, _size):
+            yield body
+
+    @contextmanager
+    def stream(_method, _url, **_kwargs):
+        yield Response()
+
+    monkeypatch.setattr("cpg_runner.installer.httpx.stream", stream)
+
+
+def test_a_runtime_rebuilt_since_the_pack_still_installs(tmp_path, monkeypatch):
+    """The pack pins the checksum of the image served when it was downloaded;
+    a runtime released since then is verified against what is served now."""
+    installer, docker, _ = _installer(tmp_path, None)
+    docker._image_present = False
+    body = b"rebuilt image"
+    served = hashlib.sha256(body).hexdigest()
+    assert served != installer.runner.runtime_image.sha256
+    _serve_runtime(monkeypatch, body, {"X-Checksum-SHA256": served})
+
+    installer._install_image()
+
+    assert len(docker.loaded) == 1
+
+
+def test_a_runtime_download_that_fails_its_checksum_is_refused(tmp_path, monkeypatch):
+    installer, docker, _ = _installer(tmp_path, None)
+    docker._image_present = False
+    _serve_runtime(
+        monkeypatch,
+        b"truncated",
+        {"X-Checksum-SHA256": hashlib.sha256(b"whole image").hexdigest()},
+    )
+
+    with pytest.raises(RuntimeError, match="checksum mismatch"):
+        installer._install_image()
+
+    assert docker.loaded == []
+    assert not installer._runtime_tar().exists()
 
 
 def test_a_removed_environment_is_not_installed(tmp_path):

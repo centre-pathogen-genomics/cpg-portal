@@ -40,6 +40,9 @@ DOWNLOAD_LOG_STEP = 10 * 1024 * 1024
 # Lines kept in memory so a failure can show why it happened even after the
 # log file is truncated by the next attempt.
 FAILURE_TAIL_LINES = 200
+# The header the portal sends with the runtime image: the sha256 of the archive
+# it serves, in lowercase hex.
+RUNTIME_SHA256_HEADER = "X-Checksum-SHA256"
 
 
 @contextmanager
@@ -145,9 +148,7 @@ class Installer:
 
     # -- operations --------------------------------------------------------
 
-    def start(
-        self, databases: list[tuple[str, dict[str, str]]] | None = None
-    ) -> str:
+    def start(self, databases: list[tuple[str, dict[str, str]]] | None = None) -> str:
         """Install the tool; ``databases=None`` installs each required
         database's default version, leaving the choice to the user otherwise.
         """
@@ -155,9 +156,7 @@ class Installer:
             [
                 (view.key, {})
                 for view in self.databases.views()
-                if view.required
-                and view.is_default
-                and view.status != "installed"
+                if view.required and view.is_default and view.status != "installed"
             ]
             if databases is None
             else list(databases)
@@ -274,9 +273,7 @@ class Installer:
             self._installing = False
         self._publish_state("installed")
 
-    def _install_databases(
-        self, selection: list[tuple[str, dict[str, str]]]
-    ) -> None:
+    def _install_databases(self, selection: list[tuple[str, dict[str, str]]]) -> None:
         """Install the selected databases; a failure does not fail the tool.
 
         The tool's own environment is usable without its optional data, and a
@@ -354,9 +351,7 @@ class Installer:
         size_bytes: int | None = None,
     ) -> DatabaseView:
         """Create a new version, or re-install over the current one."""
-        view = next(
-            (view for view in self.databases.views() if view.key == key), None
-        )
+        view = next((view for view in self.databases.views() if view.key == key), None)
         if view is None:
             raise DatabaseError(f"Unknown databases: {key}")
 
@@ -451,6 +446,10 @@ class Installer:
         self._check_cancelled()
         with httpx.stream("GET", url, follow_redirects=True, timeout=360) as response:
             response.raise_for_status()
+            # What the portal serves now. The pack pinned the checksum of the
+            # image it served then, and a runtime rebuilt since would fail that
+            # pin although the download is intact.
+            published = response.headers.get(RUNTIME_SHA256_HEADER, "")
             with open(tar, "wb") as handle:
                 for chunk in response.iter_bytes(DOWNLOAD_CHUNK):
                     self._check_cancelled()
@@ -462,7 +461,7 @@ class Installer:
                         megabytes = downloaded // (1024 * 1024)
                         self._log(f"Downloading runtime image … {megabytes} MB")
         self._check_cancelled()
-        expected = (self.runner.runtime_image.sha256 or "").strip().lower()
+        expected = (published or self.runner.runtime_image.sha256 or "").strip().lower()
         if expected and digest.hexdigest() != expected:
             tar.unlink(missing_ok=True)
             raise RuntimeError("Runtime image checksum mismatch")

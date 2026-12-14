@@ -29,6 +29,8 @@ PLATFORM_IMAGE_ARCH = {
     "linux-x64": "linux-amd64",
 }
 APP_PLATFORMS = tuple(PLATFORM_IMAGE_ARCH)
+# Sent with the runtime image: the archive's sha256, in lowercase hex.
+RUNTIME_SHA256_HEADER = "X-Checksum-SHA256"
 
 
 def _etag(path: Path) -> str:
@@ -135,15 +137,25 @@ def read_previous_app(platform: str) -> FileResponse:
 
 @router.get("/runtime-image/{docker_arch}", public=True)
 def read_runtime_image(docker_arch: str) -> FileResponse:
-    """Download the image the app loads before it can run a tool."""
+    """Download the image the app loads before it can run a tool.
+
+    The archive's checksum rides along in `X-Checksum-SHA256`: a pack pins the
+    checksum of the image served when it was downloaded, so an app verifies a
+    runtime rebuilt since against what is served now.
+    """
     detail = f"Runtime image not available for {docker_arch}"
     if docker_arch not in RUNTIME_ARCHES:
         raise HTTPException(status_code=404, detail=detail)
     path = Path(settings.RUNNER_ARTIFACTS_PATH) / "runtime" / f"{docker_arch}.tar"
     if not path.is_file():
         raise HTTPException(status_code=404, detail=detail)
+    headers: dict[str, str] = {}
+    checksum = path.with_name(f"{docker_arch}.tar.sha256")
+    if checksum.is_file():
+        headers[RUNTIME_SHA256_HEADER] = checksum.read_text().strip().lower()
     return FileResponse(
         path,
         media_type="application/x-tar",
         filename=f"cpg-runner-runtime-{docker_arch}.tar",
+        headers=headers,
     )
