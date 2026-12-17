@@ -179,8 +179,11 @@ export function ToolPage({ toolId }: { toolId: string }) {
   const [dataSelection, setDataSelection] = useState<Record<string, string>>({})
   const [forcedDoctor, setForcedDoctor] = useState<DoctorReport | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  // Why this tool's files cannot be read, when the app could not parse them.
+  // Why this tool cannot open: the app could not parse its files, or it was
+  // added with 1.x (`legacy`), which the portal can replace.
   const [problem, setProblem] = useState<string | null>(null)
+  const [legacy, setLegacy] = useState(false)
+  const [updating, setUpdating] = useState(false)
   const [removeUnreadableOpen, setRemoveUnreadableOpen] = useState(false)
   // A tool switch keeps the page on screen: only the params are shown as
   // loading while the new tool's data arrives.
@@ -332,20 +335,24 @@ export function ToolPage({ toolId }: { toolId: string }) {
       setFileTypes({})
       setEnvironment(null)
     }
-    // A tool whose files no longer parse still has a page: the reason comes
-    // from the app, which is the only place that knows why.
-    void window.cpgRunner
-      ?.tools?.()
+    // A tool that cannot open still has a page: the reason comes from the
+    // app, which is the only place that knows why. Its runner service would
+    // only fail, so it is not asked.
+    void (window.cpgRunner?.tools?.() ?? Promise.resolve([]))
+      .catch(() => [])
       .then((entries) => {
         if (pendingTool.current !== toolId) return
-        setProblem(
-          entries.find((entry) => entry.id === toolId)?.problem ?? null,
-        )
+        const entry = entries.find((candidate) => candidate.id === toolId)
+        setProblem(entry?.problem ?? null)
+        setLegacy(entry?.legacy ?? false)
+        if (entry?.problem) {
+          setLoadingTool(false)
+          return
+        }
+        void loadAll().finally(() => {
+          if (pendingTool.current === toolId) setLoadingTool(false)
+        })
       })
-      .catch(() => {})
-    void loadAll().finally(() => {
-      if (pendingTool.current === toolId) setLoadingTool(false)
-    })
   }, [toolId, loadAll])
 
   // The picture is shown from its URL until the main process keeps a copy.
@@ -503,8 +510,21 @@ export function ToolPage({ toolId }: { toolId: string }) {
     }
   }
 
-  // A tool whose files cannot be read has no other way out: the walk-away
-  // route is removing it, or importing its pack again from the portal.
+  // A 1.x tool comes back as the portal's current pack of the same version.
+  async function updateLegacy() {
+    setUpdating(true)
+    try {
+      // The main process opens the updated tool.
+      await window.cpgRunner?.updateTool?.(toolId)
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setUpdating(false)
+    }
+  }
+
+  // A tool that cannot open has no other way out: the walk-away route is
+  // removing it, or getting its pack again from the portal.
   async function removeUnreadable() {
     setRemoving(true)
     try {
@@ -535,49 +555,63 @@ export function ToolPage({ toolId }: { toolId: string }) {
 
   // The sidebar is the app's frame: it stays while a tool's data loads or
   // fails, so switching tools never leaves an empty window behind.
-  if (loadError) {
+  if (problem || loadError) {
     return (
       <div className="flex h-full">
         <ToolSidebar activeToolId={null} />
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-8">
-          <p className="text-destructive text-sm">{loadError}</p>
-          {problem && (
+          {problem ? (
             <>
+              <h2 className="text-lg font-semibold">
+                {legacy ? "This tool needs updating" : "This tool cannot open"}
+              </h2>
               <p className="text-muted-foreground max-w-md text-center text-sm">
                 {problem}
               </p>
-              <p className="text-muted-foreground max-w-md text-center text-xs">
-                Importing the tool's pack again, or installing the build that
-                created it, gets it working.
-              </p>
+              {!legacy && (
+                <p className="text-muted-foreground max-w-md text-center text-xs">
+                  Adding the tool again from the portal gets it working.
+                </p>
+              )}
             </>
+          ) : (
+            <p className="text-destructive max-w-xl text-center text-sm">
+              {loadError}
+            </p>
           )}
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button onClick={() => void loadAll()}>Retry</Button>
-            {problem && (
-              <>
-                <Button
-                  variant="outline"
-                  onClick={() => void openExternal(portalUrl())}
-                >
-                  Open the portal
-                </Button>
-                <Button
-                  variant="destructive"
-                  disabled={removing}
-                  onClick={() => setRemoveUnreadableOpen(true)}
-                >
-                  Remove tool
-                </Button>
-              </>
+            {!problem && <Button onClick={() => void loadAll()}>Retry</Button>}
+            {legacy && (
+              <Button disabled={updating} onClick={() => void updateLegacy()}>
+                {updating ? "Updating…" : "Update from the portal"}
+              </Button>
             )}
+            {problem && !legacy && (
+              <Button
+                variant="outline"
+                onClick={() => void openExternal(portalUrl())}
+              >
+                Open the portal
+              </Button>
+            )}
+            <Button
+              variant={problem && !legacy ? "destructive" : "outline"}
+              disabled={removing || updating}
+              onClick={() => setRemoveUnreadableOpen(true)}
+            >
+              Remove tool
+            </Button>
           </div>
         </div>
         <ConfirmationDialog
           open={removeUnreadableOpen}
           onOpenChange={setRemoveUnreadableOpen}
           title="Remove this tool?"
-          description="Its files could not be read, and its runs are removed with it."
+          description={
+            problem && !legacy
+              ? "Its files could not be read, and its runs are removed with it."
+              : "Its runs are removed with it; their output folders stay on disk."
+          }
           confirmLabel="Remove tool"
           pending={removing}
           onConfirm={() => void removeUnreadable()}

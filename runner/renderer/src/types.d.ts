@@ -8,8 +8,10 @@ type ToolEntry = {
   version: string
   description: string | null
   image: string | null
-  /** Why the tool cannot be read, when its files no longer parse. */
+  /** Why the tool cannot open: its files do not parse, or it is from 1.x. */
   problem: string | null
+  /** Added with 1.x, so the portal can replace it with a current pack. */
+  legacy: boolean
 }
 
 /** A newer build of the app, as the portal advertises it. */
@@ -59,6 +61,8 @@ declare global {
       openTool(toolId: string): Promise<void>
       /** Deletes the tool and opens another one; outputs stay on disk. */
       removeTool(toolId: string): Promise<void>
+      /** Replaces a 1.x tool with the portal's current pack, then opens it. */
+      updateTool(toolId: string): Promise<ToolEntry>
       /** A tool was added or removed elsewhere; reload the lists. */
       onToolsChanged(handler: () => void): () => void
       /** Called instead of a page load when the window shows another tool. */

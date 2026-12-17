@@ -61,8 +61,10 @@ export type ToolEntry = {
   description: string | null
   /** The portal's picture URL, so a window without a cached copy still shows it. */
   image: string | null
-  /** Why this tool cannot be read, when its files no longer parse. */
+  /** Why this tool cannot open: its files do not parse, or it is from 1.x. */
   problem: string | null
+  /** Added with 1.x, so the portal can replace it with a current pack. */
+  legacy: boolean
 }
 
 type ToolRecord = {
@@ -470,10 +472,13 @@ function platformName(): string {
 // Downloads a portal tool as a pack and installs it, replacing the local copy
 // of the same name and version (matched by name and version, not by the id a
 // pack happens to carry).
-async function addPortalTool(target: {
-  name: string
-  version?: string
-}): Promise<ToolEntry> {
+async function addPortalTool(
+  target: {
+    name: string
+    version?: string
+  },
+  options: { requireRuntime?: boolean } = {},
+): Promise<ToolEntry> {
   const query = new URLSearchParams({ platform: platformName() })
   if (target.version) query.set("version", target.version)
   const response = await fetch(
@@ -481,11 +486,22 @@ async function addPortalTool(target: {
     { signal: AbortSignal.timeout(60_000) },
   )
   if (!response.ok) throw new Error(`The portal answered ${response.status}`)
+  const bytes = Buffer.from(await response.arrayBuffer())
+  if (options.requireRuntime) {
+    const document = JSON.parse(bytes.toString("utf-8")) as {
+      runner?: { runtime?: unknown }
+    }
+    if (document.runner?.runtime === undefined) {
+      throw new Error(
+        "The portal does not offer this tool for CPG Runner 2 yet. Try again after the portal is updated.",
+      )
+    }
+  }
   const file = path.join(
     app.getPath("temp"),
     `cpg-portal-${Date.now()}.cpgpack`,
   )
-  fs.writeFileSync(file, Buffer.from(await response.arrayBuffer()))
+  fs.writeFileSync(file, bytes)
   try {
     const entry = importPack(file)
     // A replaced tool has to install its environment again.
@@ -500,22 +516,23 @@ async function addPortalTool(target: {
   }
 }
 
+// Replaces a 1.x tool with the portal's current pack of the same name and
+// version. A portal that still serves 1.x packs leaves the tool as it was.
+async function updateLegacyTool(tool: ToolEntry): Promise<ToolEntry> {
+  return addPortalTool(
+    { name: tool.name, version: tool.version },
+    { requireRuntime: true },
+  )
+}
+
 // Packs added with 1.x name a Docker image instead of the Linux runtime and
 // cannot open any more. The portal still has the same tool and version, so
-// fetch it again; a tool the portal no longer offers keeps its error.
+// fetch it again; a tool the portal cannot update keeps its message.
 async function refreshLegacyPacks(): Promise<void> {
   for (const tool of listTools()) {
-    let runner: { runtime?: unknown }
+    if (!tool.legacy) continue
     try {
-      runner = JSON.parse(
-        fs.readFileSync(path.join(packDir(tool.id), "runner.json"), "utf-8"),
-      )
-    } catch {
-      continue
-    }
-    if (runner.runtime !== undefined) continue
-    try {
-      await addPortalTool({ name: tool.name, version: tool.version })
+      await updateLegacyTool(tool)
       mainWindow?.webContents.send("runner:tools-changed")
     } catch (error) {
       console.warn(
@@ -634,13 +651,15 @@ function entryFor(toolId: string): ToolEntry | null {
     ) as ToolFile
     const tool = file.tool
     if (!tool?.id || !tool.name) return null
+    const legacy = isLegacyPack(toolId)
     return {
       id: tool.id,
       name: tool.name,
       version: tool.version ?? "",
       description: tool.description ?? null,
       image: tool.image ?? null,
-      problem: null,
+      problem: legacy ? LEGACY_PROBLEM : null,
+      legacy,
     }
   } catch (error) {
     console.error(`Could not read tool ${toolId}: ${String(error)}`)
@@ -658,6 +677,22 @@ function unreadableEntry(toolId: string): ToolEntry {
     description: null,
     image: null,
     problem: "CPG Runner could not read this tool's files.",
+    legacy: false,
+  }
+}
+
+const LEGACY_PROBLEM =
+  "This tool was added with CPG Runner 1.x, which ran tools in Docker. Update it from the portal to run it here."
+
+// A 1.x pack names a Docker image instead of the Linux runtime.
+function isLegacyPack(toolId: string): boolean {
+  try {
+    const runner = JSON.parse(
+      fs.readFileSync(path.join(packDir(toolId), "runner.json"), "utf-8"),
+    ) as { runtime?: unknown }
+    return runner.runtime === undefined
+  } catch {
+    return false
   }
 }
 
@@ -672,6 +707,9 @@ async function downloadToolImage(toolId: string, url: string): Promise<void> {
     if (!response.ok) return
     const bytes = Buffer.from(await response.arrayBuffer())
     const type = response.headers.get("content-type") ?? "image/png"
+    // The tool may have been removed or replaced during the download;
+    // writing then would bring back a folder without a pack.
+    if (!fs.existsSync(path.join(packDir(toolId), "tool.json"))) return
     fs.mkdirSync(directory, { recursive: true })
     fs.writeFileSync(imagePath, bytes)
     fs.writeFileSync(`${imagePath}.type`, type)
@@ -1075,12 +1113,16 @@ function delay(ms: number): Promise<void> {
   return promise
 }
 
+// A tool that cannot start at all: retrying would only delay the message.
+class ToolUnavailable extends Error {}
+
 // A first launch can outlast the start timeout on a loaded machine. The late
 // sidecar has registered itself by then, so one retry opens the tool.
 async function ensureSidecarWithRetry(toolId: string): Promise<number> {
   try {
     return await ensureSidecar(toolId)
   } catch (error) {
+    if (error instanceof ToolUnavailable) throw error
     console.error(`Retrying the runner service for ${toolId}: ${String(error)}`)
     await delay(5_000)
     return ensureSidecar(toolId)
@@ -1176,7 +1218,7 @@ async function proxyRequest(
     port = await ensureSidecarWithRetry(toolId)
   } catch (error) {
     response.writeHead(502, { "Content-Type": "text/plain; charset=utf-8" })
-    response.end(`Could not open ${toolId}: ${String(error)}`)
+    response.end(error instanceof Error ? error.message : String(error))
     return
   }
   const upstream = httpRequest(
@@ -1303,7 +1345,11 @@ function startSidecar(toolId: string): Promise<number> {
   const { promise, resolve, reject } = Promise.withResolvers<number>()
   const resources = packDir(toolId)
   if (!fs.existsSync(path.join(resources, "tool.json"))) {
-    reject(new Error("This tool is not installed any more."))
+    reject(new ToolUnavailable("This tool is not installed any more."))
+    return promise
+  }
+  if (isLegacyPack(toolId)) {
+    reject(new ToolUnavailable(LEGACY_PROBLEM))
     return promise
   }
   void ensureToolImage(toolId)
@@ -1524,6 +1570,18 @@ function registerIpcHandlers(): void {
   ipcMain.handle("runner:remove-tool", async (_event, toolId: string) => {
     await removeTool(toolId)
   })
+
+  ipcMain.handle(
+    "runner:update-tool",
+    async (_event, toolId: string): Promise<ToolEntry> => {
+      const tool = entryFor(toolId)
+      if (!tool?.legacy) throw new Error("This tool does not need updating.")
+      const entry = await updateLegacyTool(tool)
+      mainWindow?.webContents.send("runner:tools-changed")
+      await showTool(entry.id)
+      return entry
+    },
+  )
 
   ipcMain.handle("runner:home", async () => {
     await showHome()

@@ -7,8 +7,10 @@ type ToolEntry = {
   name: string
   version: string
   description: string | null
-  /** Set when the tool's files could not be read; the sidebar marks it. */
+  /** Set when the tool cannot open (unreadable files, a 1.x pack); the sidebar marks it. */
   problem: string | null
+  /** Added with 1.x, so the portal can replace it with a current pack. */
+  legacy: boolean
 }
 
 const TOKEN_ARGUMENT = "--cpg-token="
@@ -54,7 +56,8 @@ contextBridge.exposeInMainWorld("cpgRunner", {
     }
   },
   /** The portal's origin as the app currently uses it. */
-  getPortalUrl: (): Promise<string> => ipcRenderer.invoke("runner:get-portal-url"),
+  getPortalUrl: (): Promise<string> =>
+    ipcRenderer.invoke("runner:get-portal-url"),
   /** Points the app at another portal; the choice is remembered. */
   setPortalUrl: (url: string): Promise<void> =>
     ipcRenderer.invoke("runner:set-portal-url", url),
@@ -88,6 +91,9 @@ contextBridge.exposeInMainWorld("cpgRunner", {
     ipcRenderer.invoke("runner:open-tool", toolId),
   removeTool: (toolId: string): Promise<void> =>
     ipcRenderer.invoke("runner:remove-tool", toolId),
+  /** Replaces a 1.x tool with the portal's current pack, then opens it. */
+  updateTool: (toolId: string): Promise<ToolEntry> =>
+    ipcRenderer.invoke("runner:update-tool", toolId),
   /** A tool was added or removed: the lists should reload. */
   onToolsChanged: (handler: () => void): (() => void) => {
     const listener = () => handler()

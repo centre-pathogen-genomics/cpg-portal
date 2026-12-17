@@ -40,9 +40,14 @@ export class ApiError extends Error {
   }
 }
 
+// Electron wraps an error thrown by the main process as "Error invoking remote
+// method '<channel>': Error: <message>"; only the message is for the user.
+const IPC_ERROR_PREFIX =
+  /^Error invoking remote method '[^']*': (?:\w*Error: )?/
+
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.detail
-  if (error instanceof Error) return error.message
+  if (error instanceof Error) return error.message.replace(IPC_ERROR_PREFIX, "")
   return String(error)
 }
 

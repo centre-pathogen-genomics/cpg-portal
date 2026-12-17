@@ -21,6 +21,7 @@ type ToolEntry = {
   description: string | null;
   image: string | null;
   problem: string | null;
+  legacy: boolean;
 };
 
 const COLLAPSED_KEY = "cpg-runner.sidebar";
