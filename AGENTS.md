@@ -16,7 +16,7 @@ Monorepo layout:
 | --- | --- | --- |
 | `backend/` | API, worker, scheduler, sandbox, migrations | Python 3.14, FastAPI, SQLModel, Alembic, Taskiq (NATS broker + Redis results), Apptainer |
 | `frontend/` | Web portal | React 19, Vite 8, TanStack Router/Query/Table, Tailwind v4, shadcn/ui, bun |
-| `runner/` | Desktop app for running one tool locally | Electron + TS, Python FastAPI sidecar, Docker |
+| `runner/` | Desktop app for running one tool locally | Electron + TS, Python FastAPI sidecar, bundled Linux runtime (Lima / WSL / bubblewrap) |
 | `scripts/` | Root dev/CI helpers (`generate-client.sh`, `test.sh`, …) | bash / Python |
 | `compose*.yml` | Dev and deployment stacks | Docker Compose |
 
@@ -202,8 +202,11 @@ sides — change them together.
 The `.cpgpack` file is a **single JSON document**, not an archive. Tool
 identity is name+version: importing replaces the same name+version. The
 sidecar must stay a **one-folder** PyInstaller build (one-file unpacking costs
-10–15 s per launch). Bump `RUNNER_RUNTIME_TAG` whenever the runtime image
-changes — the tag is the cache key in packs.
+10–15 s per launch). Tools run without Docker: a Lima VM (macOS), a WSL
+distro (Windows) or the host (Linux) runs them under bubblewrap in the
+`runner/runtime` root filesystem; the rootfs checksum in the pack is the cache
+key. `sidecar/cpg_runner/runtime.py` (transports) and `sandbox.py` (bwrap
+argv) own that boundary.
 
 ## Testing
 

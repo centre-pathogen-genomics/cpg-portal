@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from app.core.file_types import FileTypes
 from fastapi import (
     Depends,
     FastAPI,
@@ -20,11 +21,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.core.file_types import FileTypes
-
 from .config import RunnerConfig, ToolConfig
 from .databases import DatabaseError, DatabaseStore, DatabaseView
-from .docker_cli import Docker
 from .doctor import Doctor
 from .events import EventChannel
 from .installer import (
@@ -89,7 +87,7 @@ def create_app(
     token: str,
     tool: ToolConfig,
     runner: RunnerConfig,
-    docker: Docker,
+    runtime: Any,
     doctor: Doctor,
     installer: Installer,
     runs: RunManager,
@@ -203,27 +201,18 @@ def create_app(
 
     @app.get("/api/status", dependencies=[auth])
     def read_status() -> dict[str, Any]:
-        # Three independent docker probes of ~200 ms each: ask them at once.
         report_future = status_pool.submit(doctor.diagnose)
-        image_future = status_pool.submit(
-            docker.image_present, runner.runtime_image.tag
-        )
+        installed_future = status_pool.submit(runtime.installed, runner.runtime)
         state_future = status_pool.submit(lambda: installer.state)
         report = report_future.result()
         settings = store.load_settings()
-        image_present = image_future.result()
         return {
-            "docker": {
-                "available": bool(
-                    report["docker"]["cli"] and report["docker"]["daemon"]
-                ),
-                "version": report["docker"]["version"],
+            "runtime": {
+                "kind": runtime.kind,
+                "ready": report["ready"],
+                "installed": installed_future.result(),
             },
             "doctor": report,
-            "image": {
-                "present": image_present,
-                "tag": runner.runtime_image.tag,
-            },
             "cpus_available": os.cpu_count() or 1,
             "env": {
                 "needed": installer.needs_environment,
@@ -263,9 +252,7 @@ def create_app(
         }
 
     def _known_view(key: str) -> DatabaseView:
-        entry = next(
-            (view for view in databases.views() if view.key == key), None
-        )
+        entry = next((view for view in databases.views() if view.key == key), None)
         if entry is None:
             raise HTTPException(status_code=404, detail="Database not found")
         return entry
@@ -326,9 +313,7 @@ def create_app(
         try:
             return databases.promote(key).model_dump()
         except KeyError as exc:
-            raise HTTPException(
-                status_code=404, detail="Database not found"
-            ) from exc
+            raise HTTPException(status_code=404, detail="Database not found") from exc
 
     @app.delete("/api/data/{key}", dependencies=[auth])
     def uninstall_database(key: str) -> dict[str, Any]:
@@ -355,7 +340,7 @@ def create_app(
             return JSONResponse(
                 status_code=409,
                 content={
-                    "detail": "Docker is not ready",
+                    "detail": "The Linux runtime is not ready",
                     "doctor": exc.report,
                 },
             )
@@ -427,16 +412,17 @@ def create_app(
     # -- runs --------------------------------------------------------------
 
     @app.post("/api/runs", status_code=201, dependencies=[auth])
-    def create_run(payload: RunRequest) -> dict[str, Any]:
+    def create_run(payload: RunRequest) -> Any:
         report = doctor.diagnose()
         if not report["ready"]:
-            raise HTTPException(status_code=409, detail="Docker is not ready")
+            return JSONResponse(
+                status_code=409,
+                content={"detail": "The Linux runtime is not ready", "doctor": report},
+            )
         state = installer.status()
-        if state == "docker_missing":
-            raise HTTPException(status_code=409, detail="Docker is not installed")
-        if state == "image_missing":
+        if state == "runtime_missing":
             raise HTTPException(
-                status_code=409, detail="The runtime image is not installed"
+                status_code=409, detail="The Linux runtime is not installed"
             )
         if state == "env_missing":
             raise HTTPException(

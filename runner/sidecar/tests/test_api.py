@@ -1,17 +1,18 @@
 import os
 
-from cpg_runner.api import create_app
-from cpg_runner.state import StateStore
 from fastapi.testclient import TestClient
 from support import (
-    FakeDocker,
     FakeDoctor,
     FakeInstaller,
     FakeRunManager,
+    FakeRuntime,
     make_databases,
     make_runner,
     make_tool,
 )
+
+from cpg_runner.api import create_app
+from cpg_runner.state import StateStore
 
 HEADERS = {"X-CPG-Token": "test"}
 TOKEN = "test"
@@ -31,7 +32,7 @@ def _client(tmp_path, *, installer=None, doctor=None, environment_yml=None):
         token=TOKEN,
         tool=tool,
         runner=make_runner(),
-        docker=FakeDocker(),
+        runtime=FakeRuntime(),
         doctor=doctor or FakeDoctor(),
         installer=installer,
         runs=FakeRunManager(),
@@ -81,10 +82,10 @@ def test_a_run_takes_its_name(tmp_path):
 
 
 def test_install_state_transitions(tmp_path):
-    client, installer = _client(tmp_path)
+    client, _ = _client(tmp_path)
     status = client.get("/api/status", headers=HEADERS).json()
     assert status["installing"] is False
-    assert status["image"]["present"] is True
+    assert status["runtime"] == {"kind": "host", "ready": True, "installed": True}
     assert status["env"] == {"needed": False, "installed": True}
 
     response = client.post("/api/install", headers=HEADERS)
@@ -110,12 +111,12 @@ def test_cancel_install(tmp_path):
 
 def test_install_blocked_returns_the_doctor_report(tmp_path):
     installer = FakeInstaller()
-    installer.blocked = {"ready": False, "blocking": "docker_cli"}
+    installer.blocked = {"ready": False, "blocking": "runtime_missing_binary"}
     client, _ = _client(tmp_path, installer=installer)
     response = client.post("/api/install", headers=HEADERS)
     assert response.status_code == 409
     body = response.json()
-    assert body["detail"] == "Docker is not ready"
+    assert body["detail"] == "The Linux runtime is not ready"
     assert body["doctor"]["ready"] is False
 
 
@@ -142,15 +143,31 @@ def test_run_creation_validation_and_creation(tmp_path):
     assert response.status_code == 409
     assert "already exists" in response.json()["detail"]
 
-    installer.state = "image_missing"
+    installer.state = "runtime_missing"
     response = client.post("/api/runs", headers=HEADERS, json={"params": {}, "cpus": 1})
     assert response.status_code == 409
-    assert "runtime image" in response.json()["detail"].lower()
+    assert response.json()["detail"] == "The Linux runtime is not installed"
+
+    installer.state = "env_missing"
+    response = client.post("/api/runs", headers=HEADERS, json={"params": {}, "cpus": 1})
+    assert response.status_code == 409
+    assert response.json()["detail"] == "The tool environment is not installed"
 
     installer.state = "installed"
     response = client.get(f"/api/runs/{run_id}/files/0", headers=HEADERS)
     assert response.status_code == 404
     assert client.get("/api/runs/missing", headers=HEADERS).status_code == 404
+
+
+def test_run_blocked_returns_the_doctor_report(tmp_path):
+    doctor = FakeDoctor(ready=False)
+    client, _ = _client(tmp_path, doctor=doctor)
+    response = client.post("/api/runs", headers=HEADERS, json={"params": {}, "cpus": 1})
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "The Linux runtime is not ready",
+        "doctor": doctor.diagnose(),
+    }
 
 
 def test_settings_are_validated_and_saved(tmp_path):

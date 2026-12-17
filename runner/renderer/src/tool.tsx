@@ -1,3 +1,4 @@
+import { useNavigate, useSearch } from "@tanstack/react-router"
 import {
   ChevronDown,
   CircleAlert,
@@ -7,32 +8,14 @@ import {
   LoaderCircle,
   Trash2,
   Wrench,
-} from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { toast } from "sonner";
-import RenderMarkdown from "@/components/Common/Markdown";
-import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog";
-import ToolRunForm from "@/components/Tools/ToolRunForm";
-import { ToolSettings } from "@/components/Tools/ToolSettings";
-import { ToolTabs, type ToolTab } from "@/components/Tools/ToolTabs";
-import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "lucide-react"
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
+import { ConfirmationDialog } from "@/components/Common/ConfirmationDialog"
+import ToolRunForm from "@/components/Tools/ToolRunForm"
+import { ToolSettings } from "@/components/Tools/ToolSettings"
+import { type ToolTab, ToolTabs } from "@/components/Tools/ToolTabs"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -40,19 +23,30 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { ApiError, api, errorMessage } from "./api";
-import { DatabasesPanel } from "./components/DatabasesPanel";
-import { DockerSetupDialog } from "./components/DockerSetupDialog";
-import { InstallDialog } from "./components/InstallDialog";
-import { LocalFilePicker } from "./components/LocalFilePicker";
+} from "@/components/ui/dialog"
 import {
-  RunDatabaseSelect,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { cn } from "@/lib/utils"
+import { ApiError, api, errorMessage } from "./api"
+import cpgLogo from "./assets/cpg-logo.png"
+import { DatabasesPanel } from "./components/DatabasesPanel"
+import { InstallDialog } from "./components/InstallDialog"
+import { LocalFilePicker } from "./components/LocalFilePicker"
+import {
   type RunDatabaseGroup,
-} from "./components/RunDatabaseSelect";
-import { ToolHeading } from "./components/ToolHeading";
-import { placeholderImage, useToolImages } from "./components/ToolImage";
-import { ToolSidebar } from "./components/ToolSidebar";
+  RunDatabaseSelect,
+} from "./components/RunDatabaseSelect"
+import { RuntimeSetupDialog } from "./components/RuntimeSetupDialog"
+import { ToolHeading } from "./components/ToolHeading"
+import { placeholderImage, useToolImages } from "./components/ToolImage"
+import { ToolSidebar } from "./components/ToolSidebar"
 import {
   currentInstallState,
   type DatabasesPayload,
@@ -65,23 +59,21 @@ import {
   type ToolConfig,
   type ToolPayload,
   unwrapTool,
-} from "./contracts";
-import { openExternal, openPath, pickDirectory } from "./lib/desktop";
-import { portalToolUrl, portalUrl } from "./lib/portal";
-import { useNavigate, useSearch } from "@tanstack/react-router";
-import cpgLogo from "./assets/cpg-logo.png";
+} from "./contracts"
+import { openExternal, openPath, pickDirectory } from "./lib/desktop"
+import { portalToolUrl, portalUrl } from "./lib/portal"
 
 const FIELD_ERROR =
-  /^(?:Missing required parameter|Invalid value for parameter): (.+)$/;
+  /^(?:Missing required parameter|Invalid value for parameter): (.+)$/
 
 /** Everything the tool page shows about one tool. */
 type ToolPageSnapshot = {
-  tool: ToolConfig;
-  status: StatusPayload;
-  settings: Settings;
-  fileTypes: FileTypesMap;
-  environment: string | null;
-};
+  tool: ToolConfig
+  status: StatusPayload
+  settings: Settings
+  fileTypes: FileTypesMap
+  environment: string | null
+}
 
 /**
  * The last loaded snapshot per tool, so switching back to a tool it already
@@ -89,7 +81,7 @@ type ToolPageSnapshot = {
  * loading state. One snapshot per installed tool — bounded by the installed
  * catalogue, not by time.
  */
-const toolPageCache = new Map<string, ToolPageSnapshot>();
+const toolPageCache = new Map<string, ToolPageSnapshot>()
 
 /**
  * The mounts a run may choose a version for: installed versions only, and
@@ -97,38 +89,38 @@ const toolPageCache = new Map<string, ToolPageSnapshot>();
  * automatically and an empty mount is simply not mounted.
  */
 function runDataGroups(databases: DatabaseView[]): RunDatabaseGroup[] {
-  const grouped = new Map<string, RunDatabaseGroup>();
+  const grouped = new Map<string, RunDatabaseGroup>()
   for (const view of databases) {
-    if (view.status !== "installed") continue;
-    const key = `${view.mount_name}\u0000${view.database.name}`;
+    if (view.status !== "installed") continue
+    const key = `${view.mount_name}\u0000${view.database.name}`
     const group = grouped.get(key) ?? {
       mount: view.mount_name,
       name: view.database.name,
       versions: [],
-    };
-    group.versions.push(view);
-    grouped.set(key, group);
+    }
+    group.versions.push(view)
+    grouped.set(key, group)
   }
-  return [...grouped.values()].filter((group) => group.versions.length > 1);
+  return [...grouped.values()].filter((group) => group.versions.length > 1)
 }
 
-const ASIDE_WIDTH_KEY = "cpg-runner.aside-width";
-const ASIDE_MIN = 320;
-const ASIDE_MAX = 640;
-const ASIDE_DEFAULT = 400;
+const ASIDE_WIDTH_KEY = "cpg-runner.aside-width"
+const ASIDE_MIN = 320
+const ASIDE_MAX = 640
+const ASIDE_DEFAULT = 400
 
 function readAsideWidth(): number {
   try {
-    const raw = localStorage.getItem(ASIDE_WIDTH_KEY);
+    const raw = localStorage.getItem(ASIDE_WIDTH_KEY)
     if (raw !== null && raw !== "") {
-      const value = Number(raw);
+      const value = Number(raw)
       if (Number.isFinite(value))
-        return Math.min(ASIDE_MAX, Math.max(ASIDE_MIN, value));
+        return Math.min(ASIDE_MAX, Math.max(ASIDE_MIN, value))
     }
   } catch {
     // ignore
   }
-  return ASIDE_DEFAULT;
+  return ASIDE_DEFAULT
 }
 
 /**
@@ -141,10 +133,10 @@ function RunBlocker({
   action,
   children,
 }: {
-  icon?: typeof CircleAlert;
-  tone?: "muted" | "destructive";
-  action?: { label: string; onClick: () => void };
-  children: ReactNode;
+  icon?: typeof CircleAlert
+  tone?: "muted" | "destructive"
+  action?: { label: string; onClick: () => void }
+  children: ReactNode
 }) {
   return (
     <div
@@ -171,100 +163,99 @@ function RunBlocker({
         )}
       </p>
     </div>
-  );
+  )
 }
 
 export function ToolPage({ toolId }: { toolId: string }) {
-  const navigate = useNavigate();
-  const rerunId = useSearch({ strict: false, select: ({ rerun }) => rerun });
-  const [tool, setTool] = useState<ToolConfig | null>(null);
-  const [status, setStatus] = useState<StatusPayload | null>(null);
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [fileTypes, setFileTypes] = useState<FileTypesMap>({});
-  const [environment, setEnvironment] = useState<string | null>(null);
-  const [databaseOptions, setDatabaseOptions] = useState<DatabaseView[]>([]);
+  const navigate = useNavigate()
+  const rerunId = useSearch({ strict: false, select: ({ rerun }) => rerun })
+  const [tool, setTool] = useState<ToolConfig | null>(null)
+  const [status, setStatus] = useState<StatusPayload | null>(null)
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [fileTypes, setFileTypes] = useState<FileTypesMap>({})
+  const [environment, setEnvironment] = useState<string | null>(null)
+  const [databaseOptions, setDatabaseOptions] = useState<DatabaseView[]>([])
   // Mount name -> key, only where the user overrode the default.
-  const [dataSelection, setDataSelection] = useState<Record<string, string>>(
-    {},
-  );
-  const [forcedDoctor, setForcedDoctor] = useState<DoctorReport | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [dataSelection, setDataSelection] = useState<Record<string, string>>({})
+  const [forcedDoctor, setForcedDoctor] = useState<DoctorReport | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   // Why this tool's files cannot be read, when the app could not parse them.
-  const [problem, setProblem] = useState<string | null>(null);
-  const [removeUnreadableOpen, setRemoveUnreadableOpen] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null)
+  const [removeUnreadableOpen, setRemoveUnreadableOpen] = useState(false)
   // A tool switch keeps the page on screen: only the params are shown as
   // loading while the new tool's data arrives.
-  const [loadingTool, setLoadingTool] = useState(false);
-  const pendingTool = useRef(toolId);
-  const [installDismissed, setInstallDismissed] = useState(false);
-  const [runNameOverride, setRunNameOverride] = useState<string | null>(null);
+  const [loadingTool, setLoadingTool] = useState(false)
+  const pendingTool = useRef(toolId)
+  const [installDismissed, setInstallDismissed] = useState(false)
+  const [runNameOverride, setRunNameOverride] = useState<string | null>(null)
   const [confirmOverwrite, setConfirmOverwrite] = useState<
     ((confirmed: boolean) => void) | null
-  >(null);
-  const [descriptionOpen, setDescriptionOpen] = useState(false);
+  >(null)
+  const [descriptionOpen, setDescriptionOpen] = useState(false)
   // The selected tool tab, so the run settings' warning can link to Databases.
-  const [activeTab, setActiveTab] = useState<ToolTab>("configure");
-  const images = useToolImages();
-  const [rerunRun, setRerunRun] = useState<RunRecord | null>(null);
-  const runName = runNameOverride ?? rerunRun?.name ?? "";
-  const outputName = runName.trim();
-  const reusesRunName = outputName !== "" && outputName === rerunRun?.name?.trim();
-  const [asideWidth, setAsideWidth] = useState(readAsideWidth);
-  const asideWidthRef = useRef(asideWidth);
-  asideWidthRef.current = asideWidth;
+  const [activeTab, setActiveTab] = useState<ToolTab>("configure")
+  const images = useToolImages()
+  const [rerunRun, setRerunRun] = useState<RunRecord | null>(null)
+  const runName = runNameOverride ?? rerunRun?.name ?? ""
+  const outputName = runName.trim()
+  const reusesRunName =
+    outputName !== "" && outputName === rerunRun?.name?.trim()
+  const [asideWidth, setAsideWidth] = useState(readAsideWidth)
+  const asideWidthRef = useRef(asideWidth)
+  asideWidthRef.current = asideWidth
 
   const startAsideResize = (event: React.PointerEvent) => {
-    event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = asideWidthRef.current;
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = asideWidthRef.current
     const move = (ev: PointerEvent) => {
       setAsideWidth(
         Math.min(
           ASIDE_MAX,
           Math.max(ASIDE_MIN, startWidth - (ev.clientX - startX)),
         ),
-      );
-    };
+      )
+    }
     const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
       try {
-        localStorage.setItem(ASIDE_WIDTH_KEY, String(asideWidthRef.current));
+        localStorage.setItem(ASIDE_WIDTH_KEY, String(asideWidthRef.current))
       } catch {
         // ignore
       }
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
-  const [rerunChecked, setRerunChecked] = useState(false);
-  const [removeOpen, setRemoveOpen] = useState(false);
-  const [uninstallOpen, setUninstallOpen] = useState(false);
-  const [uninstalling, setUninstalling] = useState(false);
-  const descriptionRef = useRef<HTMLParagraphElement | null>(null);
-  const [descriptionOverflows, setDescriptionOverflows] = useState(false);
-  const [removing, setRemoving] = useState(false);
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+  }
+  const [rerunChecked, setRerunChecked] = useState(false)
+  const [removeOpen, setRemoveOpen] = useState(false)
+  const [uninstallOpen, setUninstallOpen] = useState(false)
+  const [uninstalling, setUninstalling] = useState(false)
+  const descriptionRef = useRef<HTMLParagraphElement | null>(null)
+  const [descriptionOverflows, setDescriptionOverflows] = useState(false)
+  const [removing, setRemoving] = useState(false)
   // Answers for a tool the window has left must not overwrite the new one's.
-  const loadSeq = useRef(0);
+  const loadSeq = useRef(0)
 
   const refreshStatus = useCallback(async () => {
-    const seq = loadSeq.current;
-    const next = await api.get<StatusPayload>("/status");
+    const seq = loadSeq.current
+    const next = await api.get<StatusPayload>("/status")
     // A tool switch bumps the sequence: this answer describes a tool the page
     // has left, so it must not overwrite the new tool's status.
-    if (seq !== loadSeq.current) return next;
-    setStatus(next);
-    setForcedDoctor(null);
-    return next;
-  }, []);
+    if (seq !== loadSeq.current) return next
+    setStatus(next)
+    setForcedDoctor(null)
+    return next
+  }, [])
 
   const refreshDatabases = useCallback(async () => {
-    const payload = await api.get<DatabasesPayload>("/data");
-    setDatabaseOptions(payload.databases);
-  }, []);
+    const payload = await api.get<DatabasesPayload>("/data")
+    setDatabaseOptions(payload.databases)
+  }, [])
 
   const loadAll = useCallback(async () => {
-    const seq = ++loadSeq.current;
+    const seq = ++loadSeq.current
     try {
       const [
         toolPayload,
@@ -280,144 +271,143 @@ export function ToolPage({ toolId }: { toolId: string }) {
         api.get<FileTypesMap>("/file-types"),
         api.get<{ yml: string | null }>("/environment"),
         api.get<DatabasesPayload>("/data"),
-      ]);
-      if (seq !== loadSeq.current) return;
-      const loadedTool = unwrapTool(toolPayload);
+      ])
+      if (seq !== loadSeq.current) return
+      const loadedTool = unwrapTool(toolPayload)
       toolPageCache.set(pendingTool.current, {
         tool: loadedTool,
         status: statusPayload,
         settings: settingsPayload,
         fileTypes: types,
         environment: envPayload.yml,
-      });
-      setTool(loadedTool);
-      setStatus(statusPayload);
-      setSettings(settingsPayload);
-      setFileTypes(types);
-      setEnvironment(envPayload.yml);
-      setDatabaseOptions(databasesPayload.databases);
-      setLoadError(null);
+      })
+      setTool(loadedTool)
+      setStatus(statusPayload)
+      setSettings(settingsPayload)
+      setFileTypes(types)
+      setEnvironment(envPayload.yml)
+      setDatabaseOptions(databasesPayload.databases)
+      setLoadError(null)
     } catch (error) {
-      if (seq !== loadSeq.current) return;
+      if (seq !== loadSeq.current) return
       // A snapshot fits the tool the page shows: keep it on screen and say
       // why it could not refresh, instead of dropping the page to its error
       // state. Without one, the error page (with Retry) is the honest view.
       if (toolPageCache.has(pendingTool.current)) {
-        toast.error(errorMessage(error));
+        toast.error(errorMessage(error))
       } else {
-        setLoadError(errorMessage(error));
+        setLoadError(errorMessage(error))
       }
     }
-  }, []);
+  }, [])
 
   // Switching tools keeps this page mounted: the sidebar and the run settings
   // stay where they are and only the tool's own parts reload, so the window
   // never falls back to its empty state.
   useEffect(() => {
-    pendingTool.current = toolId;
-    setLoadingTool(true);
-    setInstallDismissed(false);
-    setForcedDoctor(null);
-    setDescriptionOpen(false);
+    pendingTool.current = toolId
+    setLoadingTool(true)
+    setInstallDismissed(false)
+    setForcedDoctor(null)
+    setDescriptionOpen(false)
     // Each tool opens on Configure; another tool may have no Databases tab.
-    setActiveTab("configure");
-    setLoadError(null);
+    setActiveTab("configure")
+    setLoadError(null)
     // A tool the user left and came back to paints at once from its last
     // snapshot; loadAll below refreshes it in the background. A first visit
     // drops the tool being left so the page shows its loading state for the
     // new tool, not the previous one's.
-    const cached = toolPageCache.get(toolId);
+    const cached = toolPageCache.get(toolId)
     if (cached) {
-      setTool(cached.tool);
-      setStatus(cached.status);
-      setSettings(cached.settings);
-      setFileTypes(cached.fileTypes);
-      setEnvironment(cached.environment);
-      setLoadingTool(false);
+      setTool(cached.tool)
+      setStatus(cached.status)
+      setSettings(cached.settings)
+      setFileTypes(cached.fileTypes)
+      setEnvironment(cached.environment)
+      setLoadingTool(false)
     } else {
-      setTool(null);
-      setStatus(null);
-      setSettings(null);
-      setFileTypes({});
-      setEnvironment(null);
+      setTool(null)
+      setStatus(null)
+      setSettings(null)
+      setFileTypes({})
+      setEnvironment(null)
     }
     // A tool whose files no longer parse still has a page: the reason comes
     // from the app, which is the only place that knows why.
     void window.cpgRunner
       ?.tools?.()
       .then((entries) => {
-        if (pendingTool.current !== toolId) return;
+        if (pendingTool.current !== toolId) return
         setProblem(
           entries.find((entry) => entry.id === toolId)?.problem ?? null,
-        );
+        )
       })
-      .catch(() => {});
+      .catch(() => {})
     void loadAll().finally(() => {
-      if (pendingTool.current === toolId) setLoadingTool(false);
-    });
-  }, [toolId, loadAll]);
+      if (pendingTool.current === toolId) setLoadingTool(false)
+    })
+  }, [toolId, loadAll])
 
   // The picture is shown from its URL until the main process keeps a copy.
   useEffect(() => {
     if (tool?.image && !images[tool.id]) {
-      void window.cpgRunner?.cacheToolImage?.(tool.id, tool.image);
+      void window.cpgRunner?.cacheToolImage?.(tool.id, tool.image)
     }
-  }, [tool?.id, tool?.image, images]);
+  }, [tool?.id, tool?.image, images])
 
   // "Show more" earns its line only when the text does not fit in one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: remeasure when the tool description changes
   useEffect(() => {
-    const element = descriptionRef.current;
-    if (!element || descriptionOpen) return;
+    const element = descriptionRef.current
+    if (!element || descriptionOpen) return
     const measure = () => {
-      setDescriptionOverflows(element.scrollWidth - element.clientWidth > 1);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [descriptionOpen, tool?.description]);
+      setDescriptionOverflows(element.scrollWidth - element.clientWidth > 1)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [descriptionOpen, tool?.description])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset the rerun when switching tools
   useEffect(() => {
-    setRunNameOverride(null);
-    setRerunRun(null);
-    setRerunChecked(!rerunId);
-    if (!rerunId) return;
+    setRunNameOverride(null)
+    setRerunRun(null)
+    setRerunChecked(!rerunId)
+    if (!rerunId) return
 
-    let current = true;
+    let current = true
     void api
       .get<RunRecord>(`/runs/${rerunId}`)
       .then((record) => {
-        if (current) setRerunRun(record);
+        if (current) setRerunRun(record)
       })
       .catch(() => {
-        if (current) toast.error("Could not load the run settings");
+        if (current) toast.error("Could not load the run settings")
       })
       .finally(() => {
-        if (current) setRerunChecked(true);
-      });
+        if (current) setRerunChecked(true)
+      })
     return () => {
-      current = false;
-    };
-  }, [toolId, rerunId]);
+      current = false
+    }
+  }, [toolId, rerunId])
 
-  const runGroups = runDataGroups(databaseOptions);
-  const effectiveDoctor = forcedDoctor ?? status?.doctor ?? null;
-  const doctorReady = effectiveDoctor?.ready === true;
-  const installState = status ? currentInstallState(status) : null;
+  const runGroups = runDataGroups(databaseOptions)
+  const effectiveDoctor = forcedDoctor ?? status?.doctor ?? null
+  const doctorReady = effectiveDoctor?.ready === true
+  const installState = status ? currentInstallState(status) : null
   const installOpen =
-    !!status &&
-    doctorReady &&
-    installState !== "installed" &&
-    !installDismissed;
-  const shouldPoll = (status?.installing ?? false) || installOpen;
+    !!status && doctorReady && installState !== "installed" && !installDismissed
+  const shouldPoll = (status?.installing ?? false) || installOpen
 
   useEffect(() => {
-    if (!shouldPoll) return;
+    if (!shouldPoll) return
     const interval = setInterval(() => {
-      void refreshStatus().catch(() => {});
-    }, 2000);
-    return () => clearInterval(interval);
-  }, [shouldPoll, refreshStatus]);
+      void refreshStatus().catch(() => {})
+    }, 2000)
+    return () => clearInterval(interval)
+  }, [shouldPoll, refreshStatus])
 
   const canRun =
     !!settings &&
@@ -425,20 +415,20 @@ export function ToolPage({ toolId }: { toolId: string }) {
     doctorReady &&
     installState === "installed" &&
     !status?.installing &&
-    (status?.databases.required_missing.length ?? 0) === 0;
-  const needsInstall = !!status && doctorReady && installState !== "installed";
+    (status?.databases.required_missing.length ?? 0) === 0
+  const needsInstall = !!status && doctorReady && installState !== "installed"
 
   // Settings save as they change: there is nothing to confirm afterwards.
   async function updateSettings(patch: Partial<Settings>) {
-    if (!settings) return;
-    const previous = settings;
-    const next = { ...settings, ...patch };
-    setSettings(next);
+    if (!settings) return
+    const previous = settings
+    const next = { ...settings, ...patch }
+    setSettings(next)
     try {
-      await api.put("/settings", next);
+      await api.put("/settings", next)
     } catch (error) {
-      setSettings(previous);
-      toast.error(errorMessage(error));
+      setSettings(previous)
+      toast.error(errorMessage(error))
     }
   }
 
@@ -448,20 +438,20 @@ export function ToolPage({ toolId }: { toolId: string }) {
     params,
     cpus,
   }: {
-    params: Record<string, unknown>;
-    cpus: number;
+    params: Record<string, unknown>
+    cpus: number
   }) {
     if (reusesRunName && settings?.overwrite_output) {
-      const { promise, resolve } = Promise.withResolvers<boolean>();
-      setConfirmOverwrite(() => resolve);
-      if (!(await promise)) return;
+      const { promise, resolve } = Promise.withResolvers<boolean>()
+      setConfirmOverwrite(() => resolve)
+      if (!(await promise)) return
     }
 
-    const databases: Record<string, string> = {};
+    const databases: Record<string, string> = {}
     for (const group of runGroups) {
-      const key = dataSelection[group.mount];
+      const key = dataSelection[group.mount]
       if (key && group.versions.some((view) => view.key === key)) {
-        databases[group.mount] = key;
+        databases[group.mount] = key
       }
     }
     try {
@@ -470,76 +460,76 @@ export function ToolPage({ toolId }: { toolId: string }) {
         cpus,
         name: outputName || undefined,
         databases: Object.keys(databases).length ? databases : undefined,
-      });
+      })
       void navigate({
         to: "/t/$toolId/run/$runId",
         params: { toolId, runId: record.id },
-      });
+      })
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         const doctor = (error.payload as { doctor?: DoctorReport } | null)
-          ?.doctor;
+          ?.doctor
         // Only an install blocker reopens the install dialog; a folder that
         // already exists is just reported in a toast.
         if (doctor) {
-          setForcedDoctor(doctor);
-          setInstallDismissed(false);
+          setForcedDoctor(doctor)
+          setInstallDismissed(false)
         }
-        void refreshStatus().catch(() => {});
+        void refreshStatus().catch(() => {})
       }
-      const message = errorMessage(error);
-      if (!FIELD_ERROR.test(message)) toast.error(message);
-      throw error;
+      const message = errorMessage(error)
+      if (!FIELD_ERROR.test(message)) toast.error(message)
+      throw error
     }
   }
 
   function fieldError(error: unknown): Record<string, string> | null {
-    const message = errorMessage(error);
-    const field = FIELD_ERROR.exec(message);
-    return field ? { [field[1]]: message } : null;
+    const message = errorMessage(error)
+    const field = FIELD_ERROR.exec(message)
+    return field ? { [field[1]]: message } : null
   }
 
   async function removeCurrent() {
-    if (!tool) return;
-    setRemoving(true);
+    if (!tool) return
+    setRemoving(true)
     try {
       // The main process opens another tool, or the tool list.
-      await window.cpgRunner?.removeTool?.(tool.id);
+      await window.cpgRunner?.removeTool?.(tool.id)
     } catch (error) {
-      toast.error(errorMessage(error));
+      toast.error(errorMessage(error))
     } finally {
-      setRemoving(false);
-      setRemoveOpen(false);
+      setRemoving(false)
+      setRemoveOpen(false)
     }
   }
 
   // A tool whose files cannot be read has no other way out: the walk-away
   // route is removing it, or importing its pack again from the portal.
   async function removeUnreadable() {
-    setRemoving(true);
+    setRemoving(true)
     try {
       // The main process opens another tool, or the tool list.
-      await window.cpgRunner?.removeTool?.(toolId);
+      await window.cpgRunner?.removeTool?.(toolId)
     } catch (error) {
-      toast.error(errorMessage(error));
+      toast.error(errorMessage(error))
     } finally {
-      setRemoving(false);
-      setRemoveUnreadableOpen(false);
+      setRemoving(false)
+      setRemoveUnreadableOpen(false)
     }
   }
 
   async function uninstall() {
-    setUninstalling(true);
+    setUninstalling(true)
     try {
-      await api.delete("/install");
-      setInstallDismissed(false);
-      await refreshStatus();
-      toast.success("Environment removed; install it again to run tools");
+      await api.delete("/install")
+      setInstallDismissed(false)
+      await refreshStatus()
+      toast.success("Environment removed; install it again to run tools")
     } catch (error) {
-      toast.error(errorMessage(error));
+      toast.error(errorMessage(error))
     } finally {
-      setUninstalling(false);
-      setUninstallOpen(false);
+      setUninstalling(false)
+      setUninstallOpen(false)
     }
   }
 
@@ -593,7 +583,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
           onConfirm={() => void removeUnreadable()}
         />
       </div>
-    );
+    )
   }
 
   if (!tool || !settings || !status) {
@@ -604,7 +594,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
           <p className="text-muted-foreground text-sm">Loading…</p>
         </div>
       </div>
-    );
+    )
   }
 
   // A run recorded by an older version has no file paths, only the names the
@@ -613,7 +603,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
     tool.params
       .filter((param) => param.param_type === "file")
       .map((param) => param.name),
-  );
+  )
   const rerunValues = rerunRun
     ? {
         ...Object.fromEntries(
@@ -623,7 +613,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
         ),
         ...(rerunRun.param_files ?? {}),
       }
-    : undefined;
+    : undefined
 
   // A tool's max_cpus bounds the portal's scheduler, so a local run may use
   // every CPU this computer has. When it equals min_cpus the tool wants exactly
@@ -631,14 +621,14 @@ export function ToolPage({ toolId }: { toolId: string }) {
   const fixedCpus =
     tool.max_cpus !== null && tool.max_cpus === tool.min_cpus
       ? tool.max_cpus
-      : null;
+      : null
 
   // A pack that attaches no databases has nothing to show, so the tab goes
   // away; an older sidecar reports no count and keeps it.
-  const hasDatabasesTab = status.databases.count !== 0;
-  const missingDatabases = status.databases.required_missing;
+  const hasDatabasesTab = status.databases.count !== 0
+  const missingDatabases = status.databases.required_missing
   const shownTab =
-    activeTab === "databases" && !hasDatabasesTab ? "configure" : activeTab;
+    activeTab === "databases" && !hasDatabasesTab ? "configure" : activeTab
 
   return (
     <div
@@ -831,8 +821,8 @@ export function ToolPage({ toolId }: { toolId: string }) {
                         <DatabasesPanel
                           status={status}
                           onChanged={() => {
-                            void refreshStatus();
-                            void refreshDatabases();
+                            void refreshStatus()
+                            void refreshDatabases()
                           }}
                         />
                       ) : undefined
@@ -899,36 +889,42 @@ export function ToolPage({ toolId }: { toolId: string }) {
               <div className="bg-background shrink-0 border-t px-6 py-3">
                 {!doctorReady && (
                   <RunBlocker icon={CircleAlert} tone="destructive">
-                    Docker is not ready.
+                    The Linux runtime is not ready.
                   </RunBlocker>
                 )}
                 {needsInstall && (
                   <RunBlocker
                     icon={Download}
                     action={{
-                      label: "Install environment",
+                      label:
+                        installState === "runtime_missing"
+                          ? "Set up Linux runtime"
+                          : "Install environment",
                       onClick: () => setInstallDismissed(false),
                     }}
                   >
-                    This tool cannot run until its environment is installed.
+                    {installState === "runtime_missing"
+                      ? "This tool cannot run until the Linux runtime is installed."
+                      : "This tool cannot run until its environment is installed."}
                   </RunBlocker>
                 )}
                 {/* Installing the environment installs the required databases
                     with it, so the database warning waits for that to finish. */}
-                {installState === "installed" && missingDatabases.length > 0 && (
-                  <RunBlocker
-                    icon={CircleAlert}
-                    tone="destructive"
-                    action={{
-                      label: "Install in Databases",
-                      onClick: () => setActiveTab("databases"),
-                    }}
-                  >
-                    {missingDatabases.length === 1
-                      ? `This tool cannot run until its required database "${missingDatabases[0]}" is installed.`
-                      : `This tool cannot run until its required databases (${missingDatabases.join(", ")}) are installed.`}
-                  </RunBlocker>
-                )}
+                {installState === "installed" &&
+                  missingDatabases.length > 0 && (
+                    <RunBlocker
+                      icon={CircleAlert}
+                      tone="destructive"
+                      action={{
+                        label: "Install in Databases",
+                        onClick: () => setActiveTab("databases"),
+                      }}
+                    >
+                      {missingDatabases.length === 1
+                        ? `This tool cannot run until its required database "${missingDatabases[0]}" is installed.`
+                        : `This tool cannot run until its required databases (${missingDatabases.join(", ")}) are installed.`}
+                    </RunBlocker>
+                  )}
                 {submit}
               </div>
             </aside>
@@ -940,19 +936,19 @@ export function ToolPage({ toolId }: { toolId: string }) {
         open={confirmOverwrite !== null}
         onOpenChange={(open) => {
           if (!open) {
-            confirmOverwrite?.(false);
-            setConfirmOverwrite(null);
+            confirmOverwrite?.(false)
+            setConfirmOverwrite(null)
           }
         }}
         title="Replace the existing output folder?"
         description="Overwrite existing folder is on. Keeping this run name can replace its previous outputs. Close this dialog and change the name to keep those files."
         confirmLabel="Replace and Run"
         onConfirm={() => {
-          confirmOverwrite?.(true);
-          setConfirmOverwrite(null);
+          confirmOverwrite?.(true)
+          setConfirmOverwrite(null)
         }}
       />
-      <DockerSetupDialog
+      <RuntimeSetupDialog
         open={!!effectiveDoctor && !effectiveDoctor.ready}
         doctor={effectiveDoctor}
         onRefresh={() => void refreshStatus()}
@@ -1026,5 +1022,5 @@ export function ToolPage({ toolId }: { toolId: string }) {
         </DialogContent>
       </Dialog>
     </div>
-  );
+  )
 }

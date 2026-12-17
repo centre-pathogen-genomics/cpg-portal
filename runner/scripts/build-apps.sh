@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Build the CPG Runner desktop app bundles and, optionally, the Docker runtime image.
+# Build the CPG Runner desktop app bundles and, optionally, the Linux runtime.
 #
 # Usage:
 #   runner/scripts/build-apps.sh [options] [platform ...]
@@ -16,14 +16,20 @@
 #   --allow-unsigned   macOS: ad-hoc sign when the signing secrets are absent
 #                      instead of failing. For manual builds only; a release
 #                      still needs the secrets.
-#   --runtime          Also build the Docker runtime image (runner/runtime/build.sh).
+#   --runtime          Also build the Linux runtime (runner/runtime/build.sh; needs
+#                      Docker on the build host).
 #   --skip-build       Reuse the existing sidecar binary and renderer/main builds (CI does
 #                      those in earlier steps); only package the app.
 #   -h, --help         Show this help.
 #
 # Output:
 #   runner/artifacts/apps/<platform>.zip
-#   runner/artifacts/runtime/linux-<arch>.tar{,.sha256}   (with --runtime)
+#   runner/artifacts/runtime/linux-<arch>.rootfs.tar.gz{,.sha256}   (with --runtime)
+#   runner/artifacts/runtime/linux-<arch>.tar{,.sha256}   (with --runtime; 1.0.x apps)
+#
+# A macOS app bundles Lima (runner/lima/lima.lock), staged by
+# scripts/stage-lima.sh into runner/vendor/lima before each macOS platform is
+# packaged.
 #
 # The app zips are never extracted: the portal appends tool.json/runner.json to them,
 # and rewriting entries would break the macOS signature and executable bits.
@@ -70,7 +76,7 @@ platform_host() {
 }
 
 usage() {
-  sed -n '3,30p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//'
+  sed -n '3,35p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//'
 }
 
 while [ "$#" -gt 0 ]; do
@@ -248,6 +254,17 @@ write_app_manifest() {
   artifacts+=("${APPS_DIR}/${platform}.json")
 }
 
+# limactl cannot start a VM without the virtualization entitlement; signing
+# the bundle must not have dropped it.
+verify_bundled_lima() {
+  local app="$1" limactl
+  limactl="$1/Contents/Resources/lima/bin/limactl"
+  [ -x "${limactl}" ] || die "${app} does not bundle an executable lima/bin/limactl"
+  codesign -d --entitlements - --xml "${limactl}" 2>/dev/null |
+    awk '/<key>com.apple.security.virtualization<\/key>/ { getline; if ($0 ~ /<true\/>/) found=1 } END { exit !found }' ||
+    die "${limactl} lacks the com.apple.security.virtualization entitlement"
+}
+
 package_mac() {
   local platform="$1" arch="$2" app zip notarize_zip
   if [ "$(uname -s)" != "Darwin" ]; then
@@ -256,6 +273,8 @@ package_mac() {
   for tool in codesign ditto xcrun spctl; do need "${tool}"; done
 
   stage_sidecar "${platform}"
+  log "Staging Lima for ${platform}"
+  bash "${SCRIPT_DIR}/stage-lima.sh" "${platform}"
   log "Packaging ${platform}"
   rotate_previous_app "${platform}"
   run_electron_builder --mac "--${arch}" --dir
@@ -264,12 +283,14 @@ package_mac() {
   rm -f "${zip}"
 
   if [ "${unsigned}" -eq 1 ]; then
-    codesign --force --deep --sign - "${app}"
+    codesign --force --deep --sign - --entitlements "${RUNNER_DIR}/build/entitlements.mac.plist" "${app}"
     codesign --verify --deep --strict --verbose=2 "${app}"
+    verify_bundled_lima "${app}"
     ditto -c -k --keepParent "${app}" "${zip}"
     printf 'Unsigned build: macOS requires right-click → Open\n'
   else
     codesign --verify --deep --strict --verbose=2 "${app}"
+    verify_bundled_lima "${app}"
     notarize_zip="$(mktemp -t cpg-notarize.XXXXXXXXXX)"
     ditto -c -k --keepParent "${app}" "${notarize_zip}"
     xcrun notarytool submit "${notarize_zip}" \
@@ -321,7 +342,7 @@ done
 
 if [ "${build_runtime}" -eq 1 ]; then
   [ -f "${RUNNER_DIR}/runtime/build.sh" ] || die "Missing ${RUNNER_DIR}/runtime/build.sh"
-  log "Building the Docker runtime image"
+  log "Building the Linux runtime"
   bash "${RUNNER_DIR}/runtime/build.sh"
 fi
 
@@ -330,7 +351,7 @@ for path in "${artifacts[@]}"; do
   printf '  %s\n' "${path}"
 done
 if [ "${build_runtime}" -eq 1 ]; then
-  for path in "${RUNNER_DIR}/artifacts/runtime/"*.tar "${RUNNER_DIR}/artifacts/runtime/"*.sha256; do
+  for path in "${RUNNER_DIR}/artifacts/runtime/"*.tar.gz "${RUNNER_DIR}/artifacts/runtime/"*.tar "${RUNNER_DIR}/artifacts/runtime/"*.sha256; do
     if [ -f "${path}" ]; then
       printf '  %s\n' "${path}"
     fi

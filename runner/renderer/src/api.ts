@@ -89,10 +89,15 @@ async function request<T>(
   return (text ? JSON.parse(text) : undefined) as T
 }
 
-function socketUrl(path: string): string {
+function eventUrl(path: string): URL {
   const url = new URL(`${apiBase}/api${path}`, window.location.origin)
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:"
   url.searchParams.set("token", getToken())
+  return url
+}
+
+function socketUrl(path: string): string {
+  const url = eventUrl(path)
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:"
   return url.toString()
 }
 
@@ -109,5 +114,5 @@ export const api = {
     return response.blob()
   },
   wsUrl: socketUrl,
-  doctorEventsUrl: () => socketUrl("/doctor/events"),
+  doctorEventsUrl: () => eventUrl("/doctor/events").toString(),
 }

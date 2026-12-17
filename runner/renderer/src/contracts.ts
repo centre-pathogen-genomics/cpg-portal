@@ -92,41 +92,35 @@ export type DoctorAction = {
 }
 
 export type BlockingReason =
-  | "docker_cli"
-  | "docker_daemon"
-  | "docker_permission"
-  | "wsl"
+  | "unsupported_os"
+  | "runtime_missing_binary"
+  | "wsl_missing"
+  | "userns"
   | null
 
+/** How tools reach Linux: a Lima VM (macOS), a WSL distro, or the host. */
+export type RuntimeKind = "lima" | "wsl" | "host"
+
 export type DoctorReport = {
-  platform: "darwin" | "windows" | "linux"
-  docker: {
-    cli: boolean
-    daemon: boolean
-    version: string | null
-    error: string | null
-  }
-  desktop: { installed: boolean; path: string | null }
-  wsl: { present: boolean; version2: boolean } | null
+  platform: "mac" | "win" | "linux"
+  kind: RuntimeKind
   ready: boolean
   blocking: BlockingReason
-  actions: DoctorAction[]
+  error: string | null
+  /** Markdown. */
   instructions: string
-  download_url: string
+  actions: DoctorAction[]
+  download_url: string | null
 }
 
-export type InstallState =
-  | "docker_missing"
-  | "image_missing"
-  | "env_missing"
-  | "installed"
+export type InstallState = "runtime_missing" | "env_missing" | "installed"
 
 export type StatusPayload = {
+  /** `installed`: the VM or distro exists and the pack's root filesystem is unpacked. */
+  runtime: { kind: RuntimeKind; ready: boolean; installed: boolean }
+  doctor: DoctorReport
   /** The CPUs of this machine, the most a local run may use. */
   cpus_available: number
-  docker: { available: boolean; version: string | null }
-  doctor: DoctorReport
-  image: { present: boolean; tag: string }
   env: { needed: boolean; installed: boolean }
   settings: Settings
   installing: boolean
@@ -183,8 +177,7 @@ export type DatabasesPayload = {
 }
 
 export function currentInstallState(status: StatusPayload): InstallState {
-  if (!status.docker.available) return "docker_missing"
-  if (!status.image.present) return "image_missing"
+  if (!status.runtime.installed) return "runtime_missing"
   if (status.env.needed && !status.env.installed) return "env_missing"
   return "installed"
 }

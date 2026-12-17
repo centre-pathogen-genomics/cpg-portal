@@ -24,15 +24,18 @@ import tempfile
 import uuid
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
-from .docker_args import build_data_install_args
-from .docker_cli import Docker
 from .filelock import exclusive_lock
+from .sandbox import build_sandbox, parse_env_file
+
+if TYPE_CHECKING:
+    from .config import RuntimeConfig
+    from .runtime import Runtime
 
 ARTIFACTS_DIR = "artifacts"
 REFS_DIR = "refs"
@@ -148,7 +151,7 @@ class MountPlan(BaseModel):
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def hash_key(key: str) -> str:
@@ -165,7 +168,7 @@ def _read_json(path: Path) -> object | None:
 
 def _write_json(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    handle = tempfile.NamedTemporaryFile(
+    handle = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed before atomic rename
         "w",
         encoding="utf-8",
         dir=path.parent,
@@ -198,9 +201,7 @@ def _remove(path: Path) -> None:
 
 
 def _tree_size(path: Path) -> int:
-    return sum(
-        item.stat().st_size for item in path.rglob("*") if item.is_file()
-    )
+    return sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
 
 
 def _ref_entries(path: Path) -> Iterable[dict]:
@@ -352,9 +353,7 @@ class DatabaseStore:
 
         # Local dated versions are not in the pack, but they belong to a mount
         # the pack still attaches; a detached mount drops them.
-        attached = {
-            (spec.mount_name, spec.database.name) for spec in self.pack_entries
-        }
+        attached = {(spec.mount_name, spec.database.name) for spec in self.pack_entries}
         local_groups: set[tuple[str, str]] = set()
         for key, entry in stored.items():
             if not entry.local:
@@ -438,20 +437,12 @@ class DatabaseStore:
             # The user's choice (a key they already had) wins over the pack's,
             # and a locally installed dated version wins over both.
             chosen = next(
-                (
-                    key
-                    for key in defaults
-                    if key in stored and entries[key].local
-                ),
+                (key for key in defaults if key in stored and entries[key].local),
                 None,
-            ) or next(
-                (key for key in defaults if key in stored), defaults[0]
-            )
+            ) or next((key for key in defaults if key in stored), defaults[0])
             for key in defaults:
                 if key != chosen:
-                    entries[key] = entries[key].model_copy(
-                        update={"is_default": False}
-                    )
+                    entries[key] = entries[key].model_copy(update={"is_default": False})
 
     # -- reads -------------------------------------------------------------
 
@@ -462,8 +453,7 @@ class DatabaseStore:
         if payload is None:
             # An unreadable ref is rebuilt from the pack on the next sync.
             print(
-                f"Could not read {self.ref_path}; "
-                "rebuilding it from the tool's pack.",
+                f"Could not read {self.ref_path}; rebuilding it from the tool's pack.",
                 file=sys.stderr,
             )
             return []
@@ -550,15 +540,11 @@ class DatabaseStore:
             key=key,
             status=status,
             installed_at=manifest.get("installed_at") if manifest else None,
-            installed_size_bytes=(
-                manifest.get("size_bytes") if manifest else None
-            ),
+            installed_size_bytes=(manifest.get("size_bytes") if manifest else None),
             error=failure.get("error") if failure else None,
             installation_log=installation_log,
             shared_with=(
-                self._shared_with(key)
-                if shared_with is None
-                else shared_with
+                self._shared_with(key) if shared_with is None else shared_with
             ),
         )
 
@@ -583,16 +569,13 @@ class DatabaseStore:
             if not any(entry.required for entry in entries):
                 continue
             if any(
-                self._status(self.key_of(entry)) == "installed"
-                for entry in entries
+                self._status(self.key_of(entry)) == "installed" for entry in entries
             ):
                 continue
             missing.append(mount_name)
         return missing
 
-    def mount_plan(
-        self, selection: Mapping[str, str] | None = None
-    ) -> list[MountPlan]:
+    def mount_plan(self, selection: Mapping[str, str] | None = None) -> list[MountPlan]:
         """The version each mount gets, honouring a per-run selection.
 
         ``selection`` maps a mount name to the key the run asked for; every
@@ -611,11 +594,7 @@ class DatabaseStore:
             wanted = pending.pop(mount_name, None)
             if wanted is not None:
                 chosen = next(
-                    (
-                        entry
-                        for entry in installed
-                        if self.key_of(entry) == wanted
-                    ),
+                    (entry for entry in installed if self.key_of(entry) == wanted),
                     None,
                 )
                 if chosen is None:
@@ -643,8 +622,7 @@ class DatabaseStore:
             )
         if pending:
             raise DatabaseError(
-                "This tool mounts no database named "
-                + ", ".join(sorted(pending))
+                "This tool mounts no database named " + ", ".join(sorted(pending))
             )
         return plans
 
@@ -652,9 +630,7 @@ class DatabaseStore:
 
     def promote(self, key: str) -> DatabaseView:
         entries = self._read_ref()
-        target = next(
-            (entry for entry in entries if self.key_of(entry) == key), None
-        )
+        target = next((entry for entry in entries if self.key_of(entry) == key), None)
         if target is None:
             raise KeyError(key)
         updated = [
@@ -682,20 +658,14 @@ class DatabaseStore:
         as the fresh "install current data" action.
         """
         entry = self._entry(key)
-        rolling_snapshot = (
-            entry.local and entry.database.versioning == "rolling"
-        )
+        rolling_snapshot = entry.local and entry.database.versioning == "rolling"
         with exclusive_lock(self.databases_dir / INSTALL_LOCK):
             _remove(self._artifact_dir(key))
             self._failure_path(key).unlink(missing_ok=True)
             self._install_log_path(key).unlink(missing_ok=True)
             if rolling_snapshot:
                 self._write_ref(
-                    [
-                        item
-                        for item in self._read_ref()
-                        if self.key_of(item) != key
-                    ]
+                    [item for item in self._read_ref() if self.key_of(item) != key]
                 )
         if rolling_snapshot:
             # Rebuild the ref from the pack so the mount offers a fresh dated
@@ -725,8 +695,8 @@ class DatabaseStore:
         values: dict[str, str],
         *,
         force: bool,
-        docker: Docker,
-        image_tag: str,
+        runtime: "Runtime",
+        config: "RuntimeConfig",
         log: Callable[[str], None],
         cancelled: Callable[[], None] | None = None,
     ) -> DatabaseView:
@@ -737,8 +707,8 @@ class DatabaseStore:
             return self.install_new_version(
                 key,
                 values,
-                docker=docker,
-                image_tag=image_tag,
+                runtime=runtime,
+                config=config,
                 log=log,
                 cancelled=cancelled,
             )
@@ -746,8 +716,8 @@ class DatabaseStore:
             entry,
             values,
             force=force,
-            docker=docker,
-            image_tag=image_tag,
+            runtime=runtime,
+            config=config,
             log=log,
             cancelled=cancelled,
         )
@@ -759,17 +729,15 @@ class DatabaseStore:
         values: dict[str, str],
         *,
         force: bool,
-        docker: Docker,
-        image_tag: str,
+        runtime: "Runtime",
+        config: "RuntimeConfig",
         log: Callable[[str], None],
         cancelled: Callable[[], None] | None = None,
     ) -> None:
         key = self.key_of(entry)
         spec = entry
         if not force and self._status(key) == "installed":
-            log(
-                f"Database {spec.database.name} v{spec.version} is already installed."
-            )
+            log(f"Database {spec.database.name} v{spec.version} is already installed.")
             return
         resolved = self._resolve_values(spec, values)
         with exclusive_lock(
@@ -788,8 +756,8 @@ class DatabaseStore:
                 key,
                 entry,
                 resolved,
-                docker=docker,
-                image_tag=image_tag,
+                runtime=runtime,
+                config=config,
                 log=log,
                 cancelled=cancelled,
             )
@@ -803,8 +771,8 @@ class DatabaseStore:
         version: str | None = None,
         install_command: str | None = None,
         size_bytes: int | None = None,
-        docker: Docker,
-        image_tag: str,
+        runtime: "Runtime",
+        config: "RuntimeConfig",
         log: Callable[[str], None],
         cancelled: Callable[[], None] | None = None,
     ) -> DatabaseView:
@@ -826,9 +794,7 @@ class DatabaseStore:
             raise DatabaseError(
                 "A pinned database needs a version label for a new version"
             )
-        resolved_version = label or self._dated_version(
-            source.database.name, existing
-        )
+        resolved_version = label or self._dated_version(source.database.name, existing)
         new_key = f"{source.database.name}@{resolved_version}"
         if new_key in existing:
             raise DatabaseError(
@@ -836,9 +802,7 @@ class DatabaseStore:
                 "type a different version."
             )
         command = (
-            install_command
-            if install_command is not None
-            else source.install_command
+            install_command if install_command is not None else source.install_command
         )
         if not command.strip():
             raise DatabaseError("Install command is required")
@@ -857,8 +821,8 @@ class DatabaseStore:
             derived,
             values,
             force=False,
-            docker=docker,
-            image_tag=image_tag,
+            runtime=runtime,
+            config=config,
             log=log,
             cancelled=cancelled,
         )
@@ -879,7 +843,7 @@ class DatabaseStore:
 
     @staticmethod
     def _dated_version(name: str, existing: set[str]) -> str:
-        base = datetime.now(timezone.utc).strftime("%Y%m%d.%H%M%S")
+        base = datetime.now(UTC).strftime("%Y%m%d.%H%M%S")
         version = base
         suffix = 2
         while f"{name}@{version}" in existing:
@@ -888,9 +852,7 @@ class DatabaseStore:
         return version
 
     @staticmethod
-    def _resolve_values(
-        spec: DatabaseSpec, values: dict[str, str]
-    ) -> dict[str, str]:
+    def _resolve_values(spec: DatabaseSpec, values: dict[str, str]) -> dict[str, str]:
         declared = {variable.name: variable for variable in spec.install_vars}
         extra = set(values) - set(declared)
         if extra:
@@ -931,15 +893,15 @@ class DatabaseStore:
         entry: DatabaseSpec,
         values: dict[str, str],
         *,
-        docker: Docker,
-        image_tag: str,
+        runtime: "Runtime",
+        config: "RuntimeConfig",
         log: Callable[[str], None],
         cancelled: Callable[[], None] | None,
     ) -> None:
         spec = entry
         token = uuid.uuid4().hex
         staging = self.artifacts_dir / f"{STAGING_PREFIX}{token}"
-        config = self.artifacts_dir / f"{CONFIG_PREFIX}{token}"
+        config_dir = self.artifacts_dir / f"{CONFIG_PREFIX}{token}"
         env_file = self.artifacts_dir / f"{ENV_PREFIX}{token}"
         recent: deque[str] = deque(maxlen=FAILURE_TAIL_LINES)
         log_lines: deque[str] = deque(maxlen=INSTALL_LOG_LINES)
@@ -952,24 +914,34 @@ class DatabaseStore:
         self._installing.add(key)
         try:
             staging.mkdir(parents=True, exist_ok=True)
-            config.mkdir(parents=True, exist_ok=True)
-            env_file.write_text(
-                self._env_file(spec, values), encoding="utf-8"
-            )
+            config_dir.mkdir(parents=True, exist_ok=True)
+            env_file.write_text(self._env_file(spec, values), encoding="utf-8")
             env_file.chmod(0o600)
             if cancelled is not None:
                 cancelled()
             log(f"Installing database {spec.database.name} v{spec.version}…")
-            args = build_data_install_args(
-                docker_bin=docker.binary,
-                tool_id=self.tool_id,
-                image_tag=image_tag,
-                artifact_dir=staging,
-                config_dir=config,
-                env_file=env_file,
-                install_command=spec.install_command,
+            staging_guest = runtime.guest_path(staging)
+            config_guest = runtime.guest_path(config_dir)
+            if staging_guest is None or config_guest is None:
+                raise DatabaseError(
+                    "The database directory is not accessible to the Linux runtime"
+                )
+            env = parse_env_file(env_file)
+            args = build_sandbox(
+                runtime,
+                config,
+                binds=(
+                    ("--bind", staging_guest, "/data"),
+                    ("--bind", config_guest, "/config"),
+                ),
+                env=env,
+                network=True,
+                chdir="/data",
+                command=spec.install_command,
             )
-            returncode = docker.run(args, emit)
+            if cancelled is not None:
+                cancelled()
+            returncode = runtime.exec(args, emit, name=f"data-{self.tool_id}")
             if cancelled is not None:
                 cancelled()
             if returncode != 0:
@@ -996,12 +968,12 @@ class DatabaseStore:
             # A cancel is not a failure: drop the half-built staging tree and
             # leave no failure record for the panel to retry from.
             _remove(staging)
-            _remove(config)
+            _remove(config_dir)
             env_file.unlink(missing_ok=True)
             raise
         except Exception as exc:
             _remove(staging)
-            _remove(config)
+            _remove(config_dir)
             env_file.unlink(missing_ok=True)
             _write_json(
                 self._failure_path(key),
@@ -1012,7 +984,7 @@ class DatabaseStore:
             raise DatabaseError(str(exc)) from exc
         finally:
             self._installing.discard(key)
-            _remove(config)
+            _remove(config_dir)
             env_file.unlink(missing_ok=True)
             self._write_install_log(key, log_lines)
 

@@ -16,6 +16,7 @@ DB/*
 *.pyc
 # CPG Runner build output (runner/runtime/image.lock stays tracked)
 runner/artifacts/
+runner/vendor/
 runner/dist/
 runner/sidecar/dist/
 runner/renderer/dist/

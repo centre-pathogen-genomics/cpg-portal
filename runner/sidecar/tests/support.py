@@ -1,6 +1,7 @@
 """Shared test doubles."""
 
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -35,12 +36,12 @@ def make_tool(**overrides) -> ToolConfig:
 
 def make_runner(**overrides) -> RunnerConfig:
     data = {
-        "schema_version": 1,
+        "schema_version": 2,
         "platform": "mac-arm64",
-        "docker_arch": "linux-arm64",
-        "runtime_image": {
-            "tag": "cpg-runner-runtime:1",
-            "url": "https://portal.example/api/v1/runner/runtime-image/linux-arm64",
+        "runtime": {
+            "arch": "linux-arm64",
+            "tag": "cpg-runner-rootfs:1",
+            "url": "https://portal.example/api/v1/runner/runtime-rootfs/linux-arm64",
             "sha256": "a" * 64,
         },
         "tool_name": "my tool",
@@ -98,126 +99,139 @@ def make_database(
     )
 
 
-class FakeDocker:
-    binary = "docker"
+class FakeRuntime:
+    kind = "host"
 
     def __init__(
-        self,
-        *,
-        available: bool = True,
-        image_present: bool = True,
-        returncode: int = 0,
-    ) -> None:
+        self, *, runtime_dir=None, available=True, installed=True, returncode=0
+    ):
+        self._temp_dir = (
+            tempfile.TemporaryDirectory(prefix="cpg-test-")
+            if runtime_dir is None
+            else None
+        )
+        self.runtime_dir = Path(
+            runtime_dir if runtime_dir is not None else self._temp_dir.name
+        )
+        self.state = str(self.runtime_dir / "state")
         self._available = available
-        self._image_present = image_present
+        self._installed = installed
         self.returncode = returncode
-        self.volumes: set[str] = set()
-        self.removed: list[str] = []
-        self.loaded: list[Path] = []
-        self.run_args: list[list[str]] = []
-        self.run_lines: list[str] = ["line one", "line two"]
-        self.refreshed: list[Path] = []
+        self.environments = set()
+        self.removed = []
+        self.ensured = []
+        self.collected = []
+        self.cancelled = set()
+        self.run_args = []
+        self.names = []
+        self.run_lines = ["line one", "line two"]
 
-    def available(self) -> bool:
+    def available(self):
         return self._available
 
-    def image_present(self, tag: str) -> bool:
-        return self._image_present
+    def diagnose(self):
+        return FakeDoctor(ready=self._available).diagnose()
 
-    def load(self, tar: Path) -> int:
-        self.loaded.append(Path(tar))
+    def installed(self, config):
+        return self._installed
+
+    def start_if_installed(self, config):
+        return self._installed
+
+    def ensure(self, config, download_path, log, *, name=None):
+        self.ensured.append(Path(download_path))
+        self._installed = True
+
+    def guest_path(self, path):
+        return str(path)
+
+    def rootfs(self, config):
+        return f"{self.state}/rootfs/{config.sha256[:16]}"
+
+    def bwrap(self, config):
+        return ["bwrap"]
+
+    def env_installed(self, tool_id):
+        return tool_id in self.environments
+
+    def remove_env(self, tool_id):
+        self.environments.discard(tool_id)
+        return 0
+
+    def clean_pkgs(self, config, *, name=None, on_line=None):
         return self.returncode
 
-    def volume_exists(self, name: str) -> bool:
-        return name in self.volumes
+    def reset_cancellation(self, *names):
+        self.cancelled.difference_update(names)
 
-    def remove_volume(self, name: str) -> int:
-        self.volumes.discard(name)
-        return 0
+    def gc(self, tools_dir):
+        self.collected.append(Path(tools_dir))
 
-    def rm_force(self, name: str) -> int:
+    def kill(self, name):
         self.removed.append(name)
-        return 0
+        self.cancelled.add(name)
 
-    def refresh_share(self, host_dir: Path, image_tag: str) -> int:
-        self.refreshed.append(Path(host_dir))
-        return 0
-
-    def run(self, args, on_line) -> int:
-        self.run_args.append(args)
+    def exec(self, args, on_line, name=None):
+        self.run_args.append(list(args))
+        self.names.append(name)
+        if args[:2] == ["mkdir", "-p"]:
+            for path in args[2:]:
+                prefix = self.state + "/conda/"
+                if str(path).startswith(prefix):
+                    self.environments.add(str(path)[len(prefix) :])
         for line in self.run_lines:
             on_line(line)
         return self.returncode
 
 
-class WritingDocker(FakeDocker):
-    def __init__(self, *, write: bool = True, files=None, **kwargs) -> None:
+def _mount_source(args, target):
+    for index in range(len(args) - 2):
+        if args[index] in ("--bind", "--ro-bind") and args[index + 2] == target:
+            return Path(args[index + 1])
+    return None
+
+
+class WritingRuntime(FakeRuntime):
+    def __init__(self, *, write=True, files=None, **kwargs):
         super().__init__(**kwargs)
         self.write = write
         self.files = files if files is not None else {"out.txt": "hi"}
 
-    def run(self, args, on_line) -> int:
-        self.run_args.append(args)
-        work = _work_dir(args)
+    def exec(self, args, on_line, name=None):
+        work = _mount_source(args, "/work")
         if self.write and work is not None:
-            for name, content in self.files.items():
-                (work / name).write_text(content)
-        for line in self.run_lines:
-            on_line(line)
-        return self.returncode
+            for filename, content in self.files.items():
+                path = work / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+        return super().exec(args, on_line, name=name)
 
 
-class BlockingDocker(FakeDocker):
-    def __init__(self, **kwargs) -> None:
+class BlockingRuntime(FakeRuntime):
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def run(self, args, on_line) -> int:
-        self.run_args.append(args)
+    def exec(self, args, on_line, name=None):
         self.started.set()
         self.release.wait(5)
-        on_line("released")
-        return 0
+        return super().exec(args, on_line, name=name)
 
 
-def _work_dir(args: list[str]) -> Path | None:
-    for arg in args:
-        if arg.startswith("type=bind,source=") and arg.endswith(",target=/work"):
-            source = arg[len("type=bind,source=") : -len(",target=/work")]
-            return Path(source)
-    return None
-
-
-def _mount_source(args: list[str], target: str) -> Path | None:
-    """The host directory one `--mount` of a docker argv binds to ``target``."""
-    for arg in args:
-        if not arg.startswith("type=bind,source="):
-            continue
-        source, _, rest = arg[len("type=bind,source=") :].partition(",target=")
-        if rest == target:
-            return Path(source)
-    return None
-
-
-class DataDocker(FakeDocker):
-    """A database install writes its bytes into the ``/data`` bind mount."""
-
-    def __init__(self, *, files=None, **kwargs) -> None:
+class DataRuntime(FakeRuntime):
+    def __init__(self, *, files=None, **kwargs):
         super().__init__(**kwargs)
         self.files = files if files is not None else {"data.txt": "db\n"}
 
-    def run(self, args, on_line) -> int:
-        self.run_args.append(args)
+    def exec(self, args, on_line, name=None):
         data = _mount_source(args, "/data")
         if data is not None and self.returncode == 0:
-            for name, content in self.files.items():
-                path = data / name
+            for filename, content in self.files.items():
+                path = data / filename
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content)
-        for line in self.run_lines:
-            on_line(line)
-        return self.returncode
+        return super().exec(args, on_line, name=name)
 
 
 def completed(returncode: int = 0, stdout="", stderr="") -> subprocess.CompletedProcess:
@@ -230,24 +244,18 @@ class FakeDoctor:
     def __init__(self, *, ready: bool = True, actions=None) -> None:
         self.ready = ready
         self.actions = list(actions or [])
-        self.blocking = None if ready else "docker_daemon"
+        self.blocking = None if ready else "wsl_missing"
 
     def diagnose(self):
         return {
-            "platform": "darwin",
-            "docker": {
-                "cli": True,
-                "daemon": self.ready,
-                "version": "27.0" if self.ready else None,
-                "error": None if self.ready else "daemon down",
-            },
-            "desktop": {"installed": True, "path": "/Applications/Docker.app"},
-            "wsl": None,
+            "platform": "win",
+            "kind": "wsl",
             "ready": self.ready,
             "blocking": self.blocking,
+            "error": None if self.ready else "WSL is unavailable",
             "actions": self.actions if not self.ready else [],
-            "instructions": "" if self.ready else "Start Docker Desktop.",
-            "download_url": "https://docs.docker.com/desktop/setup/install/mac-install/",
+            "instructions": "" if self.ready else "Install WSL and restart Windows.",
+            "download_url": None,
         }
 
     def run_action(self, action_id, emit):
@@ -257,7 +265,7 @@ class FakeDoctor:
 class ActionDoctor(FakeDoctor):
     def __init__(self) -> None:
         super().__init__(
-            ready=False, actions=[{"id": "start-docker", "label": "Start"}]
+            ready=False, actions=[{"id": "install-wsl", "label": "Install WSL"}]
         )
         self.started = threading.Event()
         self.release = threading.Event()
@@ -265,7 +273,7 @@ class ActionDoctor(FakeDoctor):
     def diagnose(self):
         report = super().diagnose()
         report["actions"] = (
-            [] if self.ready else [{"id": "start-docker", "label": "Start"}]
+            [] if self.ready else [{"id": "install-wsl", "label": "Install WSL"}]
         )
         return report
 

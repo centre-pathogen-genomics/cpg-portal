@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -39,17 +40,17 @@ class ToolConfig(BaseModel):
         return value or ""
 
 
-class RuntimeImageConfig(BaseModel):
+class RuntimeConfig(BaseModel):
+    arch: Literal["linux-arm64", "linux-amd64"]
     tag: str
     url: str
-    sha256: str = ""
+    sha256: str = Field(pattern=r"^[0-9a-fA-F]{64}$")
 
 
 class RunnerConfig(BaseModel):
     schema_version: int = 1
     platform: str
-    docker_arch: str
-    runtime_image: RuntimeImageConfig
+    runtime: RuntimeConfig
     tool_name: str
     # The tool's own network policy: "internet"/"none" decide the per-run
     # default, "default" keeps the app's own choice. A pack from before the
@@ -84,8 +85,18 @@ def load_tool(resources_dir: Path) -> ToolConfig:
     return ToolConfig.model_validate(payload)
 
 
+class LegacyPackError(ValueError):
+    """A pack made for CPG Runner 1.x, which ran tools in Docker."""
+
+
 def load_runner(resources_dir: Path) -> RunnerConfig:
-    return RunnerConfig.model_validate(_read_json(resources_dir / "runner.json"))
+    payload = _read_json(resources_dir / "runner.json")
+    if isinstance(payload, dict) and "runtime" not in payload:
+        raise LegacyPackError(
+            "This tool was added with CPG Runner 1.x. Remove it and add it "
+            "again from the portal."
+        )
+    return RunnerConfig.model_validate(payload)
 
 
 def load_data(resources_dir: Path) -> list[PackDatabase]:

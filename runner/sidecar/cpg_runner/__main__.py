@@ -11,12 +11,12 @@ from pathlib import Path
 import uvicorn
 
 from .api import create_app
-from .config import load_resources
+from .config import LegacyPackError, load_resources
 from .databases import DatabaseStore, gc_databases
-from .docker_cli import Docker
 from .doctor import Doctor
 from .installer import Installer
 from .runs import RunManager
+from .runtime import make_runtime
 from .state import StateStore
 
 
@@ -28,10 +28,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--documents-dir")
     parser.add_argument("--resources-dir")
     parser.add_argument("--databases-dir")
+    parser.add_argument("--runtime-dir")
+    parser.add_argument("--tools-dir")
     parser.add_argument(
         "--gc",
         action="store_true",
-        help="Collect the shared database artifacts no tool references, then exit",
+        help="Collect unreferenced databases, environments and root filesystems, then exit",
     )
     return parser
 
@@ -39,10 +41,18 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.gc:
-        if not args.databases_dir:
-            print("--databases-dir is required with --gc", file=sys.stderr)
-            return 2
+        for flag, value in (
+            ("--databases-dir", args.databases_dir),
+            ("--tools-dir", args.tools_dir),
+            ("--runtime-dir", args.runtime_dir),
+        ):
+            if not value:
+                print(f"{flag} is required with --gc", file=sys.stderr)
+                return 2
         gc_databases(Path(args.databases_dir))
+        make_runtime(Path(args.runtime_dir), Path(args.tools_dir)).gc(
+            Path(args.tools_dir)
+        )
         return 0
     token = os.environ.get("CPG_RUNNER_TOKEN")
     if not token:
@@ -53,13 +63,18 @@ def main(argv: list[str] | None = None) -> int:
         ("--documents-dir", args.documents_dir),
         ("--resources-dir", args.resources_dir),
         ("--databases-dir", args.databases_dir),
+        ("--runtime-dir", args.runtime_dir),
     ):
         if not value:
             print(f"{flag} is required", file=sys.stderr)
             return 2
 
     resources_dir = Path(args.resources_dir)
-    resources = load_resources(resources_dir)
+    try:
+        resources = load_resources(resources_dir)
+    except LegacyPackError as exc:
+        print(exc, file=sys.stderr)
+        return 3
     databases = DatabaseStore(
         databases_dir=Path(args.databases_dir),
         tool_id=resources.tool.id,
@@ -78,11 +93,15 @@ def main(argv: list[str] | None = None) -> int:
     # offline stays offline until its owner changes the setting.
     store.apply_network_default(resources.runner.network)
 
-    docker = Docker()
-    doctor = Doctor()
+    runtime = make_runtime(Path(args.runtime_dir), Path(args.data_dir).parent.parent)
+    try:
+        runtime.start_if_installed(resources.runner.runtime)
+    except RuntimeError as exc:
+        print(f"Could not start Linux runtime: {exc}", file=sys.stderr)
+    doctor = Doctor(runtime)
     installer = Installer(
         resources=resources,
-        docker=docker,
+        runtime=runtime,
         doctor=doctor,
         store=store,
         databases=databases,
@@ -90,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     runs = RunManager(
         tool=resources.tool,
         runner=resources.runner,
-        docker=docker,
+        runtime=runtime,
         store=store,
         resources_dir=resources_dir,
         databases=databases,
@@ -99,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         token=token,
         tool=resources.tool,
         runner=resources.runner,
-        docker=docker,
+        runtime=runtime,
         doctor=doctor,
         installer=installer,
         runs=runs,

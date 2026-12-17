@@ -1,14 +1,15 @@
-"""Download the runtime image and build the tool's conda environment."""
+"""Download the Linux runtime and build the tool's conda environment."""
 
 import hashlib
+import posixpath
+import shlex
 import shutil
 import tempfile
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -20,19 +21,11 @@ from .databases import (
     DatabaseView,
     InstallCancelled,
 )
-from .docker_args import (
-    CONDA_PKGS_VOLUME,
-    build_clean_args,
-    build_env_create_args,
-    build_post_install_args,
-    conda_volume_name,
-    data_container_name,
-    install_container_name,
-)
-from .docker_cli import Docker
 from .doctor import Doctor
 from .events import EventChannel
 from .filelock import exclusive_lock
+from .runtime import Runtime
+from .sandbox import build_sandbox
 from .state import StateStore
 
 DOWNLOAD_CHUNK = 1024 * 256
@@ -40,33 +33,13 @@ DOWNLOAD_LOG_STEP = 10 * 1024 * 1024
 # Lines kept in memory so a failure can show why it happened even after the
 # log file is truncated by the next attempt.
 FAILURE_TAIL_LINES = 200
-# The header the portal sends with the runtime image: the sha256 of the archive
-# it serves, in lowercase hex.
+# The portal sends the checksum of the archive it currently serves.
 RUNTIME_SHA256_HEADER = "X-Checksum-SHA256"
-
-
-@contextmanager
-def _staged_environment(environment_yml: Path) -> Iterator[Path]:
-    """A copy in the temp directory, for Docker to bind instead of the pack.
-
-    Docker Desktop on macOS can lose sight of a file under Application Support
-    (its file-share cache), and then refuses the bind with "bind source path
-    does not exist" although the file is there. The temp directory is always
-    shared, so a fresh copy sidesteps that, and a re-imported pack cannot swap
-    the file under a running install.
-    """
-    staging = Path(tempfile.mkdtemp(prefix="cpg-runner-environment-"))
-    try:
-        staged = staging / "environment.yml"
-        shutil.copyfile(environment_yml, staged)
-        yield staged
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
 
 
 class InstallBlocked(Exception):
     def __init__(self, report: dict) -> None:
-        super().__init__("Docker is not ready")
+        super().__init__("The Linux runtime is not ready")
         self.report = report
 
 
@@ -79,7 +52,7 @@ class Installer:
         self,
         *,
         resources: Resources,
-        docker: Docker,
+        runtime: Runtime,
         doctor: Doctor,
         store: StateStore,
         databases: DatabaseStore,
@@ -87,7 +60,7 @@ class Installer:
         self.resources = resources
         self.tool = resources.tool
         self.runner = resources.runner
-        self.docker = docker
+        self.runtime = runtime
         self.doctor = doctor
         self.store = store
         self.databases = databases
@@ -106,8 +79,9 @@ class Installer:
         self._failure: str | None = None
         self._thread: threading.Thread | None = None
         # Set by cancel(): the install thread checks it between steps and the
-        # running container is killed, so a cancel takes effect promptly.
+        # running sandbox is killed, so a cancel takes effect promptly.
         self._cancel = threading.Event()
+        self._environment_started = False
 
     # -- state -------------------------------------------------------------
 
@@ -130,10 +104,10 @@ class Installer:
         return self.status()
 
     def status(self) -> str:
-        if not self.docker.available():
-            return "docker_missing"
-        if not self.docker.image_present(self.runner.runtime_image.tag):
-            return "image_missing"
+        if not self.runtime.available() or not self.runtime.installed(
+            self.runner.runtime
+        ):
+            return "runtime_missing"
         if self.needs_environment and not self._env_installed():
             return "env_missing"
         return "installed"
@@ -141,7 +115,7 @@ class Installer:
     def _env_installed(self) -> bool:
         if not self.store.environment_marker(self.tool.id).is_file():
             return False
-        return self.docker.volume_exists(conda_volume_name(self.tool.id))
+        return self.runtime.env_installed(self.tool.id)
 
     def env_installed(self) -> bool:
         return self._env_installed() if self.needs_environment else True
@@ -173,7 +147,11 @@ class Installer:
                 raise InstallBlocked(report)
             self._installing = True
             self._failure = None
+            self.runtime.reset_cancellation(
+                f"install-{self.tool.id}", f"data-{self.tool.id}"
+            )
             self._cancel.clear()
+            self._environment_started = False
             self._recent.clear()
             self.channel.reset()
         # Outside the state lock: file I/O and logging both take the lock
@@ -195,30 +173,27 @@ class Installer:
         with self._lock:
             if self._installing:
                 raise InstallAlreadyRunning("Installation already running")
-            self.docker.remove_volume(conda_volume_name(self.tool.id))
-            marker = self.store.environment_marker(self.tool.id)
-            marker.unlink(missing_ok=True)
-            tar = self._runtime_tar()
-            tar.unlink(missing_ok=True)
+            if self.runtime.remove_env(self.tool.id) != 0:
+                raise RuntimeError("Could not remove the tool environment")
+            self.store.environment_marker(self.tool.id).unlink(missing_ok=True)
             self._failure = None
-            self._publish_state("not_installed")
-        return "not_installed"
+            state = self.status()
+        self._publish_state(state)
+        return state
 
     def cancel(self) -> str:
         """Stop a running install.
 
-        The install thread is usually blocked reading a `docker run` command's
-        output, so the install container is removed to make it return; the
-        thread then sees the cancel flag and cleans up instead of reporting a
-        failure. A download in progress stops at the next chunk.
+        The install thread may be blocked reading sandbox output. Killing the
+        named process unblocks it; downloads stop at the next chunk.
         """
         with self._lock:
             if not self._installing:
                 return self.state
             self._cancel.set()
         self._log("Cancelling installation…")
-        self.docker.rm_force(install_container_name(self.tool.id))
-        self.docker.rm_force(data_container_name(self.tool.id))
+        self.runtime.kill(f"install-{self.tool.id}")
+        self.runtime.kill(f"data-{self.tool.id}")
         return "cancelling"
 
     def _check_cancelled(self) -> None:
@@ -226,14 +201,12 @@ class Installer:
             raise InstallCancelled()
 
     def _cleanup_partial(self) -> None:
-        """Remove what a cancelled install made: the half-built environment,
-        its marker and the downloaded image tar. The runtime image itself is
-        shared and stays installed."""
-        self.docker.rm_force(install_container_name(self.tool.id))
-        self.docker.rm_force(data_container_name(self.tool.id))
-        self.docker.remove_volume(conda_volume_name(self.tool.id))
-        self.store.environment_marker(self.tool.id).unlink(missing_ok=True)
-        self._runtime_tar().unlink(missing_ok=True)
+        """Remove a partially created environment, leaving shared state intact."""
+        if self._environment_started:
+            if self.runtime.remove_env(self.tool.id) != 0:
+                self._log("Could not remove the incomplete tool environment.")
+            self.store.environment_marker(self.tool.id).unlink(missing_ok=True)
+            self._environment_started = False
 
     def _finish_cancelled(self) -> None:
         self._log("Installation cancelled.")
@@ -241,14 +214,19 @@ class Installer:
         with self._lock:
             self._failure = None
             self._installing = False
-        self._publish_state("not_installed")
+        self._publish_state(self.status())
 
     def _runtime_tar(self) -> Path:
-        return self.store.runtime_dir / f"{self.runner.docker_arch}.tar"
+        config = self.runner.runtime
+        return (
+            self.runtime.runtime_dir
+            / "downloads"
+            / f"{config.arch}-{config.sha256[:16]}.rootfs.tar.gz"
+        )
 
     def _install(self, selection: list[tuple[str, dict[str, str]]]) -> None:
         try:
-            self._install_image()
+            self._install_runtime()
             self._install_environment()
             self._check_cancelled()
             self._install_databases(selection)
@@ -258,10 +236,11 @@ class Installer:
             return
         except Exception as exc:  # noqa: BLE001 - reported to the UI
             if self._cancel.is_set():
-                # The step failed because cancel killed its container: that is
+                # The step failed because cancel killed its sandbox: that is
                 # a cancellation, not an install failure.
                 self._finish_cancelled()
                 return
+            self._cleanup_partial()
             message = str(exc)
             self._failure = message
             self._log(message)
@@ -294,8 +273,8 @@ class Installer:
                     key,
                     values,
                     force=False,
-                    docker=self.docker,
-                    image_tag=self.runner.runtime_image.tag,
+                    runtime=self.runtime,
+                    config=self.runner.runtime,
                     log=self._log,
                     cancelled=self._check_cancelled,
                 )
@@ -330,8 +309,8 @@ class Installer:
                         key,
                         values,
                         force=force,
-                        docker=self.docker,
-                        image_tag=self.runner.runtime_image.tag,
+                        runtime=self.runtime,
+                        config=self.runner.runtime,
                         log=self._log,
                         cancelled=self._check_cancelled,
                     )
@@ -366,8 +345,8 @@ class Installer:
                         version=version,
                         install_command=install_command,
                         size_bytes=size_bytes,
-                        docker=self.docker,
-                        image_tag=self.runner.runtime_image.tag,
+                        runtime=self.runtime,
+                        config=self.runner.runtime,
                         log=self._log,
                         cancelled=self._check_cancelled,
                     )
@@ -377,8 +356,8 @@ class Installer:
                     key,
                     values,
                     force=True,
-                    docker=self.docker,
-                    image_tag=self.runner.runtime_image.tag,
+                    runtime=self.runtime,
+                    config=self.runner.runtime,
                     log=self._log,
                     cancelled=self._check_cancelled,
                 )
@@ -399,6 +378,9 @@ class Installer:
                 raise InstallAlreadyRunning("Installation already running")
             self._installing = True
             self._failure = None
+            self.runtime.reset_cancellation(
+                f"install-{self.tool.id}", f"data-{self.tool.id}"
+            )
             self._cancel.clear()
             self._recent.clear()
             self.channel.reset()
@@ -429,50 +411,67 @@ class Installer:
         self._publish_state("installed")
         return views
 
-    def _install_image(self) -> None:
-        tag = self.runner.runtime_image.tag
-        if self.docker.image_present(tag):
-            self._log("Runtime image is already installed.")
-            return
-        url = self.runner.runtime_image.url
-        if not url:
-            raise RuntimeError("Runtime image download URL is missing")
+    def _install_runtime(self) -> None:
+        config = self.runner.runtime
         tar = self._runtime_tar()
+        if self.runtime.installed(config):
+            self._ensure_runtime(tar, installed=True)
+            return
+        if not config.url:
+            raise RuntimeError("Linux runtime download URL is missing")
         tar.parent.mkdir(parents=True, exist_ok=True)
-        digest = hashlib.sha256()
-        downloaded = 0
-        logged = 0
-        self._log("Downloading runtime image…")
+        # A separate download lock protects the shared archive until ensure has
+        # finished using it. ensure takes its own lock for runtime state.
+        with exclusive_lock(tar.with_suffix(tar.suffix + ".lock")):
+            self._check_cancelled()
+            if self.runtime.installed(config):
+                self._ensure_runtime(tar, installed=True)
+                return
+            self._log("Downloading Linux runtime…")
+            digest = hashlib.sha256()
+            downloaded = 0
+            logged = 0
+            temporary: Path | None = None
+            try:
+                with httpx.stream(
+                    "GET", config.url, follow_redirects=True, timeout=360
+                ) as response:
+                    response.raise_for_status()
+                    published = response.headers.get(RUNTIME_SHA256_HEADER, "")
+                    with tempfile.NamedTemporaryFile(
+                        dir=tar.parent, delete=False
+                    ) as handle:
+                        temporary = Path(handle.name)
+                        for chunk in response.iter_bytes(DOWNLOAD_CHUNK):
+                            self._check_cancelled()
+                            handle.write(chunk)
+                            digest.update(chunk)
+                            downloaded += len(chunk)
+                            if downloaded - logged >= DOWNLOAD_LOG_STEP:
+                                logged = downloaded
+                                megabytes = downloaded // (1024 * 1024)
+                                self._log(f"Downloading Linux runtime … {megabytes} MB")
+                self._check_cancelled()
+                expected = (published or config.sha256).strip().lower()
+                if not expected or digest.hexdigest() != expected:
+                    raise RuntimeError("Linux runtime checksum mismatch")
+                temporary.replace(tar)
+                self._ensure_runtime(tar, installed=False)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
+
+    def _ensure_runtime(self, tar: Path, *, installed: bool) -> None:
         self._check_cancelled()
-        with httpx.stream("GET", url, follow_redirects=True, timeout=360) as response:
-            response.raise_for_status()
-            # What the portal serves now. The pack pinned the checksum of the
-            # image it served then, and a runtime rebuilt since would fail that
-            # pin although the download is intact.
-            published = response.headers.get(RUNTIME_SHA256_HEADER, "")
-            with open(tar, "wb") as handle:
-                for chunk in response.iter_bytes(DOWNLOAD_CHUNK):
-                    self._check_cancelled()
-                    handle.write(chunk)
-                    digest.update(chunk)
-                    downloaded += len(chunk)
-                    if downloaded - logged >= DOWNLOAD_LOG_STEP:
-                        logged = downloaded
-                        megabytes = downloaded // (1024 * 1024)
-                        self._log(f"Downloading runtime image … {megabytes} MB")
+        self._log("Starting Linux runtime…")
+        if not installed:
+            self._log("Setting up Linux runtime…")
+        self.runtime.ensure(
+            self.runner.runtime, tar, self._log, name=f"install-{self.tool.id}"
+        )
         self._check_cancelled()
-        expected = (published or self.runner.runtime_image.sha256 or "").strip().lower()
-        if expected and digest.hexdigest() != expected:
-            tar.unlink(missing_ok=True)
-            raise RuntimeError("Runtime image checksum mismatch")
-        self._log("Loading runtime image…")
-        try:
-            returncode = self.docker.load(tar)
-        finally:
-            tar.unlink(missing_ok=True)
-        self._check_cancelled()
-        if returncode != 0:
-            raise RuntimeError("Runtime image could not be loaded")
+        if installed:
+            self._log("Linux runtime is already installed.")
 
     def _install_environment(self) -> None:
         if not self.needs_environment:
@@ -482,89 +481,128 @@ class Installer:
             return
         environment_yml = self.resources.environment_yml
         assert environment_yml is not None
-        volume = conda_volume_name(self.tool.id)
-        self.docker.remove_volume(volume)
-        self._log("Installing tool environment…")
-        with _staged_environment(environment_yml) as mounted_environment:
-            args, _ = build_env_create_args(
-                docker_bin=self.docker.binary,
-                tool_id=self.tool.id,
-                image_tag=self.runner.runtime_image.tag,
-                environment_yml=mounted_environment,
-            )
-            # Serialize env creation across tools sharing the package cache: each
-            # tool runs in its own sidecar process but they all mount the same
-            # ``cpg-runner-conda-pkgs`` volume, and libmamba's cache is not safe
-            # for concurrent writers. The OS releases the lock if the process dies.
+        config = self.runner.runtime
+        target = f"/conda/{self.tool.id}"
+        guest_env = posixpath.join(self.runtime.state, "conda", self.tool.id)
+        guest_pkgs = posixpath.join(self.runtime.state, "pkgs")
+        staging: Path | None = None
+        try:
+            source = self.runtime.guest_path(environment_yml)
+            if source is None:
+                # Stage inaccessible paths under the app-owned runtime directory.
+                self.runtime.runtime_dir.mkdir(parents=True, exist_ok=True)
+                staging = Path(
+                    tempfile.mkdtemp(
+                        prefix="environment-", dir=self.runtime.runtime_dir
+                    )
+                )
+                staged = staging / "environment.yml"
+                shutil.copyfile(environment_yml, staged)
+                source = self.runtime.guest_path(staged)
+                if source is None:
+                    raise RuntimeError(
+                        "The environment file is not visible to the Linux runtime"
+                    )
+            self._log("Installing tool environment…")
+            # All tools share the same package cache, so creation and cleanup
+            # must be serialized even when separate sidecars run concurrently.
             with exclusive_lock(
-                self.store.data_dir.parent.parent / ".install-cache.lock",
+                self.runtime.runtime_dir / ".install-cache.lock",
                 on_wait=lambda: self._log(
                     "Waiting for another tool's install to finish…"
                 ),
             ):
+                self._check_cancelled()
+                self.store.environment_marker(self.tool.id).unlink(missing_ok=True)
+                self._environment_started = True
+                if self.runtime.remove_env(self.tool.id) != 0:
+                    raise RuntimeError("Could not remove the tool environment")
+                if self.runtime.exec(["mkdir", "-p", guest_env], self._log) != 0:
+                    raise RuntimeError(
+                        "Could not create the tool environment directory"
+                    )
+                args = build_sandbox(
+                    self.runtime,
+                    config,
+                    binds=(
+                        ("--bind", guest_env, target),
+                        ("--bind", guest_pkgs, "/pkgs"),
+                        ("--ro-bind", source, "/tmp/environment.yml"),
+                    ),
+                    env={"CONDA_PKGS_DIRS": "/pkgs"},
+                    command=(
+                        "set -euo pipefail; mamba env create --yes "
+                        f"-f /tmp/environment.yml -p {shlex.quote(target)}"
+                    ),
+                )
                 returncode = self._run_with_progress(
                     args, "Still installing the environment"
                 )
                 self._check_cancelled()
                 if returncode != 0 and self._package_cache_corrupt():
-                    # libmamba's shared package cache can be left with an empty or
-                    # half-written JSON after an interrupted install, and it cannot
-                    # recover on its own ("mamba clean -a" is the manual fix). Clean
-                    # it with libmamba itself, then build the environment again.
-                    self._check_cancelled()
                     self._log("Package cache looks corrupt; cleaning it and retrying…")
-                    clean_args = build_clean_args(
-                        docker_bin=self.docker.binary,
-                        image_tag=self.runner.runtime_image.tag,
+                    self._check_cancelled()
+                    clean_result = self.runtime.clean_pkgs(
+                        config, name=f"install-{self.tool.id}", on_line=self._log
                     )
-                    if self.docker.run(clean_args, self._log) != 0:
-                        # Cleaning can fail if another install holds the volume;
-                        # the volume removal is the heavier fallback.
-                        self._log(
-                            "mamba clean failed; removing the package cache volume."
+                    self._check_cancelled()
+                    if clean_result != 0:
+                        raise self._raise_with_tail("Package cache cleanup failed")
+                    if self.runtime.remove_env(self.tool.id) != 0:
+                        raise RuntimeError("Could not remove the tool environment")
+                    if self.runtime.exec(["mkdir", "-p", guest_env], self._log) != 0:
+                        raise RuntimeError(
+                            "Could not create the tool environment directory"
                         )
-                        self.docker.remove_volume(CONDA_PKGS_VOLUME)
                     returncode = self._run_with_progress(
                         args, "Still installing the environment"
                     )
                     self._check_cancelled()
-        if returncode != 0:
-            raise self._raise_with_tail("Tool environment installation failed")
-        self._log("Tool environment installed.")
-        if self.tool.post_install:
-            command = " ".join(self.tool.post_install.split())
-            if len(command) > 300:
-                command = command[:297] + "..."
-            self._log(f"Running post-install: {command}")
-            args, _ = build_post_install_args(
-                docker_bin=self.docker.binary,
-                tool_id=self.tool.id,
-                image_tag=self.runner.runtime_image.tag,
-                post_install=self.tool.post_install,
-            )
-            returncode = self._run_with_progress(args, "Still running post-install")
-            self._check_cancelled()
             if returncode != 0:
-                raise self._raise_with_tail("Post-install failed")
-            self._log("Post-install finished.")
-        self._check_cancelled()
-        self.store.write_environment_marker(
-            self.tool.id,
-            {
-                "tool_id": self.tool.id,
-                "installed_at": datetime.now(timezone.utc).isoformat(),
-            },
-        )
+                raise self._raise_with_tail("Tool environment installation failed")
+            self._log("Tool environment installed.")
+            if self.tool.post_install:
+                command = " ".join(self.tool.post_install.split())
+                if len(command) > 300:
+                    command = command[:297] + "..."
+                self._log(f"Running post-install: {command}")
+                args = build_sandbox(
+                    self.runtime,
+                    config,
+                    binds=(("--bind", guest_env, target),),
+                    command=(
+                        "set -euo pipefail; source /opt/conda/bin/activate "
+                        f"{shlex.quote(target)}; {self.tool.post_install}"
+                    ),
+                )
+                returncode = self._run_with_progress(args, "Still running post-install")
+                self._check_cancelled()
+                if returncode != 0:
+                    raise self._raise_with_tail("Post-install failed")
+                self._log("Post-install finished.")
+            self._check_cancelled()
+            self.store.write_environment_marker(
+                self.tool.id,
+                {
+                    "tool_id": self.tool.id,
+                    "installed_at": datetime.now(UTC).isoformat(),
+                },
+            )
+            self._environment_started = False
+        finally:
+            if staging is not None:
+                shutil.rmtree(staging, ignore_errors=True)
 
     # -- events ------------------------------------------------------------
 
     def _run_with_progress(self, args: list[str], label: str) -> int:
-        """Run a container command, saying it is still going while it is.
+        """Run a sandbox command, saying it is still going while it is.
 
         mamba is quiet for a minute and a tool's post-install may print nothing
         until it exits, which reads as a freeze; a line every few seconds shows
         the install is alive.
         """
+        self._check_cancelled()
         stopped = threading.Event()
         started = time.monotonic()
 
@@ -576,7 +614,7 @@ class Installer:
         thread = threading.Thread(target=beat, daemon=True)
         thread.start()
         try:
-            return self.docker.run(args, self._log)
+            return self.runtime.exec(args, self._log, name=f"install-{self.tool.id}")
         finally:
             stopped.set()
             thread.join(timeout=1.0)

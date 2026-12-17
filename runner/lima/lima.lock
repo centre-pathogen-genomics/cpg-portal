@@ -1,0 +1,8 @@
+# Lima release bundled in the macOS app: limactl and the Linux guest agent run
+# the app's Linux VM (runner/scripts/stage-lima.sh stages them into
+# runner/vendor/lima, which electron-builder copies to Contents/Resources/lima).
+# Bumping the version means new file names and checksums below; take the
+# checksums from the release's SHA256SUMS.
+version=2.3.1
+lima-2.3.1-Darwin-arm64.tar.gz=79d2b6c357cfd1c4a93ead440d7f545c5b5e159d1c2090c4a2b418cfa4198bc1
+lima-2.3.1-Darwin-x86_64.tar.gz=56a2c9f6a78267d333ebd48da3e254898dc5dce81eb16757e8908404de909baf

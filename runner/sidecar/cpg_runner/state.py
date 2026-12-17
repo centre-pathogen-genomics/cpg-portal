@@ -10,7 +10,6 @@ from pydantic import BaseModel
 
 RUNS_SUBDIR = "runs"
 ENVIRONMENTS_SUBDIR = "environments"
-RUNTIME_SUBDIR = "runtime"
 
 
 class Settings(BaseModel):
@@ -41,7 +40,6 @@ class StateStore:
         self.default_cpus = default_cpus
         self.runs_dir = self.data_dir / RUNS_SUBDIR
         self.environments_dir = self.data_dir / ENVIRONMENTS_SUBDIR
-        self.runtime_dir = self.data_dir / RUNTIME_SUBDIR
         self.settings_path = self.data_dir / "settings.json"
 
     def ensure_dirs(self) -> None:
@@ -49,7 +47,6 @@ class StateStore:
             self.data_dir,
             self.runs_dir,
             self.environments_dir,
-            self.runtime_dir,
         ):
             path.mkdir(parents=True, exist_ok=True)
 
@@ -122,7 +119,7 @@ class StateStore:
     @staticmethod
     def _write_json(path: Path, payload: object) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        handle = tempfile.NamedTemporaryFile(
+        handle = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed before atomic rename
             "w",
             encoding="utf-8",
             dir=path.parent,

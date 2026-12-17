@@ -24,15 +24,14 @@ import { LogPanel } from "./LogPanel"
 
 /** The installer's steps, in order. A step exists only once it is mentioned. */
 const PHASES = [
-  { id: "image", title: "Runtime image" },
+  { id: "runtime", title: "Linux runtime" },
   { id: "environment", title: "Tool environment" },
   { id: "post-install", title: "Post-install" },
   { id: "databases", title: "Databases" },
 ] as const
 
 const DONE_LINES = [
-  "Runtime image is already installed.",
-  "Loading runtime image…",
+  "Linux runtime is already installed.",
   "Tool environment is already installed.",
   "Tool environment installed.",
   "Post-install finished.",
@@ -64,11 +63,12 @@ function oneLine(line: string): string {
 
 function phaseOf(line: string): string | null {
   if (
-    line.startsWith("Downloading runtime image") ||
-    line.startsWith("Runtime image") ||
-    line.startsWith("Loading runtime image")
+    line.startsWith("Downloading Linux runtime") ||
+    line.startsWith("Starting Linux runtime") ||
+    line.startsWith("Setting up Linux runtime") ||
+    line.startsWith("Linux runtime")
   )
-    return "image"
+    return "runtime"
   if (
     line.startsWith("Installing tool environment") ||
     line.startsWith("Tool environment") ||
@@ -343,7 +343,7 @@ export function InstallDialog({
         <DialogHeader>
           <DialogTitle>Install {tool?.name ?? "the tool"}</DialogTitle>
           <DialogDescription>
-            The first start downloads the runtime image and installs the tool
+            The first start sets up the Linux runtime and installs the tool
             environment.
           </DialogDescription>
         </DialogHeader>

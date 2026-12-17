@@ -12,7 +12,7 @@
 #   CPG_RUNNER_DEV_UI_PORT   port for vite (default 5174)
 #   CPG_RUNNER_DEV_PACK      open this .cpgpack at startup instead of the
 #                            first-run screen
-#   CPG_RUNNER_PORTAL_URL    portal origin for the runtime image (default
+#   CPG_RUNNER_PORTAL_URL    portal origin for the Linux runtime (default
 #                            http://127.0.0.1:8000)
 set -euo pipefail
 
@@ -36,8 +36,6 @@ need() {
 
 need bun
 need uv
-command -v docker >/dev/null 2>&1 ||
-  printf 'warning: docker is not on PATH; the app will show its setup screen\n' >&2
 
 mkdir -p "${DEV_DIR}/userdata"
 
@@ -53,6 +51,19 @@ SIDECAR_TREE="${RUNNER_DIR}/sidecar/build/cpg-runner-${HOST_PLATFORM}"
 
 log "Assembling the sidecar for ${HOST_PLATFORM}"
 bash "${SIDECAR_BUILD}" --target "${HOST_PLATFORM}"
+
+# On macOS the tools run in a Lima VM; the dev app runs the staged
+# runner/vendor/lima/bin/limactl, as the packaged app runs its bundled copy.
+case "${HOST_PLATFORM}" in
+  mac-*)
+    if [ -f "${RUNNER_DIR}/scripts/stage-lima.sh" ]; then
+      log "Staging Lima for ${HOST_PLATFORM}"
+      bash "${RUNNER_DIR}/scripts/stage-lima.sh" "${HOST_PLATFORM}"
+    else
+      printf 'warning: Lima staging script is unavailable\n' >&2
+    fi
+    ;;
+esac
 
 log "Building the main process"
 (cd "${RUNNER_DIR}" && bun run build:main)

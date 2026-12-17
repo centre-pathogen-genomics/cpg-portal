@@ -1,0 +1,35 @@
+vmType: vz
+mountType: virtiofs
+
+images:
+  - location: https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-arm64.img
+    arch: aarch64
+    digest: sha256:7796da5675bf13d2a9b7308b51b655433c4d405b5740994c75bab60ecb72b200
+  - location: https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img
+    arch: x86_64
+    digest: sha256:998917f30f02a11770923b651ee0b8526b54096b375981b4b3d1fbf232e59b60
+
+mounts:
+  - location: "~"
+    writable: true
+  - location: /Volumes
+    writable: true
+
+containerd:
+  system: false
+  user: false
+
+ssh:
+  forwardAgent: false
+portForwards:
+  - guestPortRange: [1, 65535]
+    ignore: true
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux
+      echo 'kernel.apparmor_restrict_unprivileged_userns=0' > /etc/sysctl.d/60-cpg-userns.conf
+      sysctl -p /etc/sysctl.d/60-cpg-userns.conf
+      install -d -o "{{.User}}" /var/lib/cpg

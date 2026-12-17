@@ -1,16 +1,14 @@
-"""Local runs: state machine, Docker invocation and output collection."""
+"""Local runs: state machine, sandbox execution and output collection."""
 
 import os
+import shlex
 import shutil
-import sys
 import threading
 import uuid
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
-from pydantic import BaseModel, Field
 
 from app.run_spec import (
     input_file_name,
@@ -19,29 +17,23 @@ from app.run_spec import (
     render_template,
 )
 from app.sandbox import CONTAINER_INPUTS_DIR, conda_activation
+from pydantic import BaseModel, Field
 
 from .config import ToolConfig
 from .databases import DatabaseStore
-from .docker_args import build_run_args, run_container_name
-from .docker_cli import Docker
 from .events import EventChannel
 from .params import _path_list, resolve_params
+from .sandbox import build_sandbox
 from .state import StateStore
 
 TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
 # Where a run works, inside the output folder the settings name.
 WORK_DIR_NAME = ".cpg_work"
-# The work folder's own directories, each bind-mounted into the container.
+# The work folder's own directories, each bind-mounted into the sandbox.
 WORK_SUBDIRS = ("work", "tmp")
 # Where the files its targets name end up, next to the run's report.
 RESULTS_DIR_NAME = "results"
 MAX_CPUS = 1024
-# Docker Desktop on macOS cannot mount a file inside another bind mount: runc
-# rejects the mountpoint as "outside of rootfs" (docker/desktop-feedback#420).
-# Inputs are therefore mounted beside /work and linked into it, the layout of
-# the portal's sandbox. Windows keeps them mounted inside /work, where nesting
-# works and a symlink would need Developer Mode.
-LINK_INPUTS = sys.platform != "win32"
 
 
 def _remove(path: Path) -> None:
@@ -52,14 +44,7 @@ def _remove(path: Path) -> None:
 
 
 def _empty_dir(path: Path, keep: tuple[str, ...] = ()) -> None:
-    """Remove everything inside ``path``, keeping ``path`` and the ``keep`` dirs.
-
-    Docker Desktop's file sharing approves the directories a container mounts
-    and remembers them. A directory deleted and re-created at the same path
-    stays invisible to the daemon until the share is approved again, so the
-    next run fails with ``bind source path does not exist``. The run folder
-    and the work directories are therefore emptied in place, never replaced.
-    """
+    """Remove everything inside ``path``, keeping ``path`` and the ``keep`` dirs."""
     for child in path.iterdir():
         if child.name in keep and child.is_dir() and not child.is_symlink():
             continue
@@ -81,27 +66,6 @@ def _reset_run_folder(output_dir: Path) -> None:
     """Empty a run folder for reuse, keeping every directory a run mounts."""
     _empty_dir(output_dir, keep=(WORK_DIR_NAME,))
     _empty_work_dir(output_dir / WORK_DIR_NAME)
-
-
-def _first_missing(path: Path) -> Path | None:
-    """The topmost of ``path`` and its ancestors that does not exist yet."""
-    missing = None
-    for candidate in (path, *path.parents):
-        if candidate.exists():
-            break
-        missing = candidate
-    return missing
-
-
-def _link_inputs(work_dir: Path, input_files: list[tuple[Path, str]]) -> None:
-    """Link each input's name in the work directory to its read-only mount.
-
-    The links only resolve inside the container. They stay after the run, as
-    in the portal; target collection skips them because they point outside
-    the work directory.
-    """
-    for _, name in input_files:
-        (work_dir / name).symlink_to(f"{CONTAINER_INPUTS_DIR}/{name}")
 
 
 class RunFile(BaseModel):
@@ -151,7 +115,7 @@ class RunFolderExists(Exception):
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 # Characters that cannot appear in a folder name on macOS, Windows or Linux.
@@ -168,7 +132,7 @@ def folder_name(name: str) -> str:
 
 def default_name(tool: ToolConfig, records: dict[str, RunRecord]) -> str:
     """Name for a run left unnamed, e.g. ``Sleep-20261023-001``."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     today = now.strftime("%Y-%m-%d")
     runs_today = sum(
         1 for record in records.values() if record.created_at.startswith(today)
@@ -211,14 +175,14 @@ class RunManager:
         *,
         tool: ToolConfig,
         runner: Any,
-        docker: Docker,
+        runtime: Any,
         store: StateStore,
         resources_dir: Path,
         databases: DatabaseStore,
     ) -> None:
         self.tool = tool
         self.runner = runner
-        self.docker = docker
+        self.runtime = runtime
         self.store = store
         self.resources_dir = Path(resources_dir)
         self.databases = databases
@@ -235,7 +199,7 @@ class RunManager:
         self._data_mounts: dict[str, list[tuple[str, str]]] = {}
         self._cancelled: set[str] = set()
         self._reported: set[str] = set()
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.recover()
 
     # -- lifecycle ---------------------------------------------------------
@@ -251,7 +215,6 @@ class RunManager:
                 record.error = "Runner was closed before the run finished"
                 record.finished_at = _now()
                 self.store.write_run(record.model_dump())
-                self.docker.rm_force(run_container_name(record.id))
             self._records[record.id] = record
 
     def start(
@@ -319,11 +282,16 @@ class RunManager:
 
     def cancel(self, run_id: str) -> RunRecord:
         record = self.get(run_id)
-        if record.status in TERMINAL_STATUSES:
-            raise RunConflict("Run already finished")
-        self._cancelled.add(run_id)
-        self.docker.rm_force(run_container_name(run_id))
-        self._finish(record, "cancelled")
+        with self._lock:
+            if record.status in TERMINAL_STATUSES:
+                raise RunConflict("Run already finished")
+            self._cancelled.add(run_id)
+            preparing = record.status == "pending"
+        self.runtime.kill(f"cpg-runner-run-{run_id}")
+        # Preparation may still be copying inputs; its worker cleans up after
+        # it observes cancellation so nothing is written after finalization.
+        if not preparing:
+            self._finish(record, "cancelled")
         return record
 
     def subscribe(self, run_id: str) -> tuple[list[dict[str, Any]], EventChannel]:
@@ -349,71 +317,90 @@ class RunManager:
     def _execute(self, run_id: str) -> None:
         record = self.get(run_id)
         if run_id in self._cancelled:
+            self._finish(record, "cancelled")
             return
         try:
-            # The topmost directory this run has to create. If a folder there
-            # was deleted outside the app, Docker Desktop must look at its
-            # parent again before it can mount anything below it.
-            created = _first_missing(
-                Path(self.store.load_settings().output_dir)
-                / folder_name(record.name)
-                / WORK_DIR_NAME
-            )
             output_dir = self._new_output_dir(record)
             record.output_dir = str(output_dir)
             dirs = self._prepare_dirs(record, output_dir)
             input_files = self._input_files(record)
             self._write_setup_files(record, dirs["work"])
-            if LINK_INPUTS:
-                _link_inputs(dirs["work"], input_files)
             command = self._render_command(record)
+            record.command = command
+
+            def guest_path(path: Path) -> str:
+                guest = self.runtime.guest_path(path)
+                if guest is None:
+                    raise RuntimeError(
+                        f"Path is not accessible to the Linux runtime: {path}"
+                    )
+                return guest
+
+            binds = [("--bind", guest_path(dirs["work"]), "/work")]
+            for path, name in input_files:
+                source = self.runtime.guest_path(path)
+                if source is None:
+                    staged = output_dir / WORK_DIR_NAME / "inputs" / name
+                    staged.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, staged)
+                    source = guest_path(staged)
+                binds.append(("--ro-bind", source, f"{CONTAINER_INPUTS_DIR}/{name}"))
+            if self.environment_yml is not None:
+                env_path = f"{self.runtime.state.rstrip('/')}/conda/{self.tool.id}"
+                binds.append(("--ro-bind", env_path, f"/conda/{self.tool.id}"))
+            for source, target in self._data_mounts.get(run_id, []):
+                binds.append(("--ro-bind", guest_path(Path(source)), target))
+            links = [
+                f"ln -sfn -- {shlex.quote(f'{CONTAINER_INPUTS_DIR}/{name}')} "
+                f"{shlex.quote(f'/work/{name}')}"
+                for _, name in input_files
+            ]
+            shell_command = "; ".join(["set -euo pipefail", *links, command])
+            argv = build_sandbox(
+                self.runtime,
+                self.runner.runtime,
+                binds=binds,
+                network=bool(self.store.load_settings().network),
+                command=shell_command,
+                tmp=guest_path(dirs["tmp"]),
+            )
+            with self._lock:
+                cancelled = run_id in self._cancelled
+                if not cancelled:
+                    self._set_status(record, "running", started_at=_now())
+            if cancelled:
+                self._finish(record, "cancelled")
+                return
+            exit_code = self.runtime.exec(
+                argv,
+                lambda line: self._log(record, line),
+                name=f"cpg-runner-run-{run_id}",
+            )
         except Exception as exc:  # noqa: BLE001 - surfaced to the user
-            self._finish(record, "failed", error=str(exc))
+            if run_id in self._cancelled:
+                self._finish(record, "cancelled")
+            else:
+                self._finish(record, "failed", error=str(exc))
             return
 
-        record.command = command
-        if run_id in self._cancelled:
-            self._finish(record, "cancelled")
-            return
-        self._set_status(record, "running", started_at=_now())
+        with self._lock:
+            if run_id in self._cancelled or record.status == "cancelled":
+                self._finish(record, "cancelled", exit_code=exit_code)
+                return
+            if exit_code != 0:
+                self._finish(record, "failed", exit_code=exit_code)
+                return
 
-        argv = build_run_args(
-            docker_bin=self.docker.binary,
-            run_id=run_id,
-            cpus=record.cpus,
-            network=bool(self.store.load_settings().network),
-            work_dir=dirs["work"],
-            tmp_dir=dirs["tmp"],
-            input_files=[(str(path), name) for path, name in input_files],
-            nested_inputs=not LINK_INPUTS,
-            data_mounts=self._data_mounts.get(run_id, []),
-            image_tag=self.runner.runtime_image.tag,
-            shell_command=f"set -euo pipefail; {command}",
-            tool_id=self.tool.id if self.environment_yml is not None else None,
-        )
-        try:
-            if created is not None:
-                self.docker.refresh_share(created.parent, self.runner.runtime_image.tag)
-            exit_code = self.docker.run(argv, lambda line: self._log(record, line))
-        except Exception as exc:  # noqa: BLE001 - e.g. docker disappeared
-            self._finish(record, "failed", error=str(exc))
-            return
+            try:
+                matched = self._collect_targets(
+                    record, dirs["work"], {name for _, name in input_files}
+                )
+                self._write_outputs(record, matched, output_dir)
+            except Exception as exc:  # noqa: BLE001 - surfaced to the user
+                self._finish(record, "failed", exit_code=exit_code, error=str(exc))
+                return
 
-        if run_id in self._cancelled or record.status == "cancelled":
-            self._finish(record, "cancelled", exit_code=exit_code)
-            return
-        if exit_code != 0:
-            self._finish(record, "failed", exit_code=exit_code)
-            return
-
-        try:
-            matched = self._collect_targets(record, dirs["work"])
-            self._write_outputs(record, matched, output_dir)
-        except Exception as exc:  # noqa: BLE001 - surfaced to the user
-            self._finish(record, "failed", exit_code=exit_code, error=str(exc))
-            return
-
-        self._finish(record, "completed", exit_code=exit_code)
+            self._finish(record, "completed", exit_code=exit_code)
 
     def _check_output_dir(self, name: str) -> None:
         """Refuse a run whose folder is already there, before it starts."""
@@ -431,8 +418,7 @@ class RunManager:
 
         It carries the run's name, so a second run of that name either replaces
         what is already there or does not start at all. Replacing empties the
-        folder in place: its work directories are bind-mounted, and Docker
-        Desktop stops seeing a mount path that was deleted and re-created.
+        folder in place.
         """
         settings = self.store.load_settings()
         output_dir = Path(settings.output_dir) / folder_name(record.name)
@@ -478,8 +464,7 @@ class RunManager:
     def _input_files(self, record: RunRecord) -> list[tuple[Path, str]]:
         """The chosen files as (host path, name the tool sees).
 
-        They are mounted, not copied: locally the file is already on this
-        computer, and duplicating a genome next to the run is a waste.
+        Files visible to the runtime are mounted without copying.
         """
         files: list[tuple[Path, str]] = []
         seen: set[str] = set()
@@ -528,7 +513,7 @@ class RunManager:
         return command
 
     def _collect_targets(
-        self, record: RunRecord, work_dir: Path
+        self, record: RunRecord, work_dir: Path, input_names: set[str]
     ) -> list[tuple[Path, str, str | None]]:
         """The files the targets matched, with their type and group name."""
         work_root = work_dir.resolve()
@@ -545,6 +530,10 @@ class RunManager:
                     raise RuntimeError(f"Group target '{rendered}' has no name")
             matches = []
             for path in work_dir.glob(rendered):
+                # WSL links can appear as ordinary files to Windows Python.
+                parts = path.relative_to(work_dir).parts
+                if parts and parts[0] in input_names:
+                    continue
                 resolved = path.resolve()
                 if not resolved.is_relative_to(work_root):
                     continue
@@ -736,6 +725,8 @@ class RunManager:
             f"**Method** — {self._method_line()}",
             "",
             f"**Run** — {facts}",
+            "",
+            "The CPU count is not enforced as a sandbox resource limit.",
         ]
         inputs = self._readme_inputs(record)
         if inputs:
@@ -778,14 +769,18 @@ class RunManager:
                 "./command.sh",
                 "```",
                 "",
-                "This tool needs no conda environment: the command runs in the"
-                " runtime image, whose tools it uses.",
+                (
+                    "This tool needs no conda environment: the command runs in the"
+                    " Linux runtime, whose tools it uses."
+                ),
             ]
         if any(str(param["param_type"]) == "file" for param in self.tool.params):
             lines += [
                 "",
-                "Input files are read from this folder, so put them here first;"
-                " the work folder is cleaned up unless the setting says otherwise.",
+                (
+                    "Input files are read from this folder, so put them here first;"
+                    " the work folder is cleaned up unless the setting says otherwise."
+                ),
             ]
         lines += ["", "## Files", ""]
         for file in record.files:
@@ -812,8 +807,11 @@ class RunManager:
             channel.publish_threadsafe(message)
 
     def _log(self, record: RunRecord, line: str) -> None:
-        record.stdout += line + "\n"
-        self._publish(record, {"type": "log", "line": line})
+        with self._lock:
+            if record.status in TERMINAL_STATUSES:
+                return
+            record.stdout += line + "\n"
+            self._publish(record, {"type": "log", "line": line})
 
     def _set_status(self, record: RunRecord, status: str, **fields: Any) -> None:
         record.status = status
@@ -837,26 +835,29 @@ class RunManager:
         exit_code: int | None = None,
         error: str | None = None,
     ) -> None:
-        if exit_code is not None:
-            record.exit_code = exit_code
-        if error is not None:
-            record.error = error
-        if record.finished_at is None:
-            record.finished_at = _now()
-        # The report and the cleanup happen before the status flips, so a
-        # terminal status means the folder is already as it will stay.
-        self._write_report(record, status)
-        self._clean_work_dir(record)
-        self._set_status(record, status)
+        with self._lock:
+            if record.status in TERMINAL_STATUSES:
+                return
+            if record.id in self._cancelled:
+                status = "cancelled"
+                error = None
+            if exit_code is not None:
+                record.exit_code = exit_code
+            if error is not None:
+                record.error = error
+            if record.finished_at is None:
+                record.finished_at = _now()
+            # A terminal status means the report and cleanup are complete.
+            self._write_report(record, status)
+            self._clean_work_dir(record)
+            self._set_status(record, status)
 
     def _clean_work_dir(self, record: RunRecord) -> None:
         """Empty the run's work folder when the settings ask for it.
 
         The outputs and the report sit next to it in the run's own folder, so
         what goes is only the inputs, the command's temp files and whatever
-        else it left in ``.cpg_work``. The folder and its ``work``/``tmp``
-        directories stay: they are bind-mounted, and Docker Desktop stops
-        seeing a mount path that was deleted and re-created.
+        else it left in ``.cpg_work``. The ``work`` and ``tmp`` directories stay.
         """
         if record.work_dir is None:
             return

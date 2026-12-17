@@ -17,8 +17,10 @@
 #   -h, --help     Show this help.
 #
 # The release carries <platform>.zip and <platform>.json per app platform
-# (mac-arm64, mac-x64, win-x64, linux-x64) and linux-<arch>.tar{,.sha256} per
-# runtime architecture (linux-arm64, linux-amd64). This script downloads them,
+# (mac-arm64, mac-x64, win-x64, linux-x64) and, per runtime architecture
+# (linux-arm64, linux-amd64), linux-<arch>.rootfs.tar.gz{,.sha256} (the Linux
+# runtime) and linux-<arch>.tar{,.sha256} (its Docker archive, for 1.0.x apps).
+# This script downloads them,
 # verifies the runtime checksums, keeps the app build it replaces under
 # apps/previous (GET /runner/app/<platform>/previous), and installs the rest in
 # place. The portal reads the directory per request, so no restart is needed.
@@ -33,13 +35,15 @@ REPO_DIR="$(cd -- "${RUNNER_DIR}/.." && pwd)"
 
 APP_PLATFORMS=(mac-arm64 mac-x64 win-x64 linux-x64)
 RUNTIME_ARCHES=(linux-arm64 linux-amd64)
+# Per architecture, each next to its <file>.sha256 (runner/runtime/build.sh).
+RUNTIME_SUFFIXES=(.rootfs.tar.gz .tar)
 
 log() { printf '\n==> %s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '3,22p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//'
+  sed -n '3,24p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//'
 }
 
 tag=""
@@ -98,22 +102,27 @@ trap 'rm -rf "${tmp}"' EXIT
 log "Downloading runner artifacts from ${repo} ${tag}"
 gh release download "${tag}" --repo "${repo}" --dir "${tmp}" \
   --pattern '*.zip' --pattern '*.json' \
-  --pattern '*.tar' --pattern '*.sha256'
+  --pattern '*.tar.gz' --pattern '*.tar' --pattern '*.sha256'
 
 apps="${artifacts_dir}/apps"
 runtime="${artifacts_dir}/runtime"
 
-# Verify every runtime archive before anything on disk is replaced, so a bad
-# download leaves the served build untouched.
+runtime_files=()
 for arch in "${RUNTIME_ARCHES[@]}"; do
-  tar="${tmp}/${arch}.tar"
-  sum="${tmp}/${arch}.tar.sha256"
-  [ -f "${tar}" ] || die "Release ${tag} has no ${arch}.tar"
-  [ -f "${sum}" ] || die "Release ${tag} has no ${arch}.tar.sha256"
-  expected="$(tr -d '[:space:]' <"${sum}")"
-  actual="$(sha256_of "${tar}")"
+  for suffix in "${RUNTIME_SUFFIXES[@]}"; do
+    runtime_files+=("${arch}${suffix}")
+  done
+done
+
+# Verify every runtime file before anything on disk is replaced, so a bad
+# download leaves the served build untouched.
+for file in "${runtime_files[@]}"; do
+  [ -f "${tmp}/${file}" ] || die "Release ${tag} has no ${file}"
+  [ -f "${tmp}/${file}.sha256" ] || die "Release ${tag} has no ${file}.sha256"
+  expected="$(tr -d '[:space:]' <"${tmp}/${file}.sha256")"
+  actual="$(sha256_of "${tmp}/${file}")"
   [ "${expected}" = "${actual}" ] ||
-    die "Checksum mismatch for ${arch}.tar: expected ${expected}, got ${actual}"
+    die "Checksum mismatch for ${file}: expected ${expected}, got ${actual}"
 done
 
 for platform in "${APP_PLATFORMS[@]}"; do
@@ -142,9 +151,9 @@ for platform in "${APP_PLATFORMS[@]}"; do
   fi
 done
 
-for arch in "${RUNTIME_ARCHES[@]}"; do
-  mv -f "${tmp}/${arch}.tar" "${runtime}/${arch}.tar"
-  mv -f "${tmp}/${arch}.tar.sha256" "${runtime}/${arch}.tar.sha256"
+for file in "${runtime_files[@]}"; do
+  mv -f "${tmp}/${file}" "${runtime}/${file}"
+  mv -f "${tmp}/${file}.sha256" "${runtime}/${file}.sha256"
 done
 
 log "Runner artifacts installed in ${artifacts_dir}"

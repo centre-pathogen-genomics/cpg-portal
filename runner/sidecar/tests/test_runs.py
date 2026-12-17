@@ -1,21 +1,20 @@
 import os
-import shutil
-from datetime import datetime, timezone
+import threading
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-
-from cpg_runner.runs import RunFolderExists, RunManager, TERMINAL_STATUSES
-from cpg_runner.state import StateStore
 from support import (
-    BlockingDocker,
-    WritingDocker,
-    _work_dir,
+    BlockingRuntime,
+    WritingRuntime,
     make_databases,
     make_runner,
     make_tool,
     wait_for,
 )
+
+from cpg_runner.runs import TERMINAL_STATUSES, RunFolderExists, RunManager
+from cpg_runner.state import StateStore
 
 
 def _store(tmp_path, tool):
@@ -30,11 +29,11 @@ def _store(tmp_path, tool):
     return store
 
 
-def _manager(tmp_path, tool, docker):
+def _manager(tmp_path, tool, runtime):
     return RunManager(
         tool=tool,
         runner=make_runner(),
-        docker=docker,
+        runtime=runtime,
         store=_store(tmp_path, tool),
         resources_dir=tmp_path / "resources",
         databases=make_databases(tmp_path, tool_id=tool.id),
@@ -54,8 +53,8 @@ def _keep_work(manager):
 
 
 def test_completed_run_copies_outputs_and_streams_status(tmp_path):
-    docker = WritingDocker()
-    manager = _manager(tmp_path, make_tool(), docker)
+    runtime = WritingRuntime()
+    manager = _manager(tmp_path, make_tool(), runtime)
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 
@@ -76,7 +75,19 @@ def test_completed_run_copies_outputs_and_streams_status(tmp_path):
     assert statuses[0] == "pending"
     assert "running" in statuses
     assert statuses[-1] == "completed"
-    assert docker.run_args[0][:3] == ["docker", "run", "--rm"]
+
+
+def test_offline_run_disables_sandbox_network(tmp_path):
+    runtime = WritingRuntime()
+    manager = _manager(tmp_path, make_tool(), runtime)
+    manager.store.save_settings(
+        manager.store.load_settings().model_copy(update={"network": False})
+    )
+    record = manager.start({}, 1)
+    wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
+
+    assert record.status == "completed"
+    assert "--unshare-net" in runtime.run_args[0]
 
 
 def test_output_files_carry_their_targets_type(tmp_path):
@@ -87,8 +98,8 @@ def test_output_files_carry_their_targets_type(tmp_path):
             {"path": "table.csv", "target_type": "csv", "required": True},
         ]
     )
-    docker = WritingDocker(files={"out.txt": "hi", "table.csv": "a,b\n"})
-    manager = _manager(tmp_path, tool, docker)
+    runtime = WritingRuntime(files={"out.txt": "hi", "table.csv": "a,b\n"})
+    manager = _manager(tmp_path, tool, runtime)
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 
@@ -113,8 +124,8 @@ def test_group_target_collects_matches_into_a_group(tmp_path):
             }
         ],
     )
-    docker = WritingDocker(files={"a.fasta": "a", "b.fasta": "b"})
-    manager = _manager(tmp_path, tool, docker)
+    runtime = WritingRuntime(files={"a.fasta": "a", "b.fasta": "b"})
+    manager = _manager(tmp_path, tool, runtime)
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 
@@ -127,8 +138,8 @@ def test_group_target_collects_matches_into_a_group(tmp_path):
 
 
 def test_required_target_missing_fails(tmp_path):
-    docker = WritingDocker(write=False)
-    manager = _manager(tmp_path, make_tool(), docker)
+    runtime = WritingRuntime(write=False)
+    manager = _manager(tmp_path, make_tool(), runtime)
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
     record = manager.get(record.id)
@@ -136,22 +147,51 @@ def test_required_target_missing_fails(tmp_path):
     assert record.error.startswith("Missing required target(s): out.txt")
 
 
-def test_cancel_removes_container_and_marks_cancelled(tmp_path):
-    docker = BlockingDocker()
-    manager = _manager(tmp_path, make_tool(), docker)
+def test_cancel_kills_sandbox_and_marks_cancelled(tmp_path):
+    runtime = BlockingRuntime()
+    manager = _manager(tmp_path, make_tool(), runtime)
     record = manager.start({}, 1)
-    assert docker.started.wait(5)
+    assert runtime.started.wait(5)
     manager.cancel(record.id)
     assert manager.get(record.id).status == "cancelled"
-    docker.release.set()
+    runtime.release.set()
     wait_for(lambda: manager.get(record.id).finished_at is not None)
     assert manager.get(record.id).status == "cancelled"
-    assert f"cpg-runner-run-{record.id}" in docker.removed
+    assert f"cpg-runner-run-{record.id}" in runtime.removed
+
+
+def test_cancel_during_input_preparation_cleans_up_before_finishing(tmp_path):
+    source = tmp_path / "input.fasta"
+    source.write_text(">a\nACGT\n")
+    entered = threading.Event()
+    release = threading.Event()
+
+    class SlowPreparationRuntime(WritingRuntime):
+        def guest_path(self, path):
+            path = Path(path)
+            if path.name == "work" and path.parent.name == ".cpg_work":
+                entered.set()
+                release.wait(5)
+            if path == source:
+                return None
+            return super().guest_path(path)
+
+    runtime = SlowPreparationRuntime()
+    manager = _manager(tmp_path, _seq_tool(), runtime)
+    record = manager.start({"seq": [str(source)]}, 1)
+    assert entered.wait(5)
+    manager.cancel(record.id)
+    release.set()
+    wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
+
+    assert record.status == "cancelled"
+    assert not runtime.run_args
+    assert not (_work_root(record) / "inputs").exists()
 
 
 def test_output_folder_is_named_after_the_run(tmp_path):
-    docker = WritingDocker()
-    manager = _manager(tmp_path, make_tool(), docker)
+    runtime = WritingRuntime()
+    manager = _manager(tmp_path, make_tool(), runtime)
     record = manager.start({}, 1, name="first pass")
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
     output = Path(manager.get(record.id).output_dir)
@@ -160,16 +200,16 @@ def test_output_folder_is_named_after_the_run(tmp_path):
 
 
 def test_a_run_name_is_made_safe_for_a_folder(tmp_path):
-    docker = WritingDocker()
-    manager = _manager(tmp_path, make_tool(), docker)
+    runtime = WritingRuntime()
+    manager = _manager(tmp_path, make_tool(), runtime)
     record = manager.start({}, 1, name="run:1/2")
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
     assert Path(manager.get(record.id).output_dir).name == "run_1_2"
 
 
 def test_a_duplicate_run_name_is_refused(tmp_path):
-    docker = WritingDocker()
-    manager = _manager(tmp_path, make_tool(), docker)
+    runtime = WritingRuntime()
+    manager = _manager(tmp_path, make_tool(), runtime)
     first = manager.start({}, 1, name="same")
     wait_for(lambda: manager.get(first.id).status in TERMINAL_STATUSES)
 
@@ -178,8 +218,8 @@ def test_a_duplicate_run_name_is_refused(tmp_path):
 
 
 def test_overwrite_output_replaces_the_folder(tmp_path):
-    docker = WritingDocker()
-    manager = _manager(tmp_path, make_tool(), docker)
+    runtime = WritingRuntime()
+    manager = _manager(tmp_path, make_tool(), runtime)
     first = manager.start({}, 1, name="same")
     wait_for(lambda: manager.get(first.id).status in TERMINAL_STATUSES)
     leftover = Path(first.output_dir) / "leftover.txt"
@@ -196,21 +236,13 @@ def test_overwrite_output_replaces_the_folder(tmp_path):
     assert (Path(second.output_dir) / "results" / "out.txt").is_file()
 
 
-def test_a_reused_run_folder_keeps_the_directories_it_mounts(tmp_path):
-    """A work directory deleted and re-created stops being mountable.
-
-    Docker Desktop's file sharing remembers approved directories, and a path
-    that was deleted then re-created in its place is invisible to the daemon:
-    the run dies with "bind source path does not exist". Reusing a folder must
-    therefore empty its mounted directories, not replace them.
-    """
-    docker = WritingDocker()
-    manager = _manager(tmp_path, make_tool(), docker)
+def test_a_reused_run_folder_does_not_keep_stale_work(tmp_path):
+    runtime = WritingRuntime()
+    manager = _manager(tmp_path, make_tool(), runtime)
     first = manager.start({}, 1, name="same")
     wait_for(lambda: manager.get(first.id).status in TERMINAL_STATUSES)
 
     work_dirs = [_work_root(first) / name for name in ("work", "tmp")]
-    before = [path.stat().st_ino for path in work_dirs]
     stale = work_dirs[0] / "stale.txt"
     stale.write_text("old")
     manager.store.save_settings(
@@ -220,35 +252,7 @@ def test_a_reused_run_folder_keeps_the_directories_it_mounts(tmp_path):
     second = manager.start({}, 1, name="same")
     wait_for(lambda: manager.get(second.id).status in TERMINAL_STATUSES)
     assert manager.get(second.id).status == "completed"
-    assert [path.stat().st_ino for path in work_dirs] == before
     assert not stale.exists()
-
-
-def test_a_run_folder_deleted_outside_the_app_is_shown_to_docker_again(tmp_path):
-    """Docker Desktop keeps a deleted folder's old identity until its parent is
-    mounted again, so a run that recreates the folder of a deleted one must
-    refresh that parent first; a reused folder needs nothing."""
-    docker = WritingDocker()
-    manager = _manager(tmp_path, make_tool(), docker)
-    manager.store.save_settings(
-        manager.store.load_settings().model_copy(update={"overwrite_output": True})
-    )
-    first = manager.start({}, 1, name="same")
-    wait_for(lambda: manager.get(first.id).status in TERMINAL_STATUSES)
-    run_folder = Path(first.output_dir)
-    assert len(docker.refreshed) == 1
-    assert run_folder.is_relative_to(docker.refreshed[0])
-    assert docker.refreshed[0].is_dir()
-
-    reused = manager.start({}, 1, name="same")
-    wait_for(lambda: manager.get(reused.id).status in TERMINAL_STATUSES)
-    assert len(docker.refreshed) == 1
-
-    shutil.rmtree(run_folder)  # what deleting it in the file manager does
-    again = manager.start({}, 1, name="same")
-    wait_for(lambda: manager.get(again.id).status in TERMINAL_STATUSES)
-    assert manager.get(again.id).status == "completed"
-    assert docker.refreshed[1:] == [run_folder.parent]
 
 
 def _seq_tool():
@@ -268,24 +272,10 @@ def _seq_tool():
     )
 
 
-def test_inputs_are_mounted_beside_work_and_linked_into_it(tmp_path):
-    """Docker Desktop on macOS refuses a file mount inside /work ("outside of
-    rootfs"), so the user's file is mounted at /inputs and its name in the work
-    directory links there: not copied, and never collected as an output."""
-
-    class LinkDocker(WritingDocker):
-        def __init__(self) -> None:
-            super().__init__()
-            self.link_at_start: str | None = None
-
-        def run(self, args, on_line) -> int:
-            link = _work_dir(args) / "input.fasta"
-            if link.is_symlink():
-                self.link_at_start = os.readlink(link)
-            return super().run(args, on_line)
-
-    docker = LinkDocker()
-    manager = _manager(tmp_path, _seq_tool(), docker)
+def test_inputs_are_bound_read_only_and_linked_in_sandbox(tmp_path):
+    # A WSL symlink may look like an ordinary file from Windows.
+    runtime = WritingRuntime(files={"out.txt": "hi", "input.fasta": "input"})
+    manager = _manager(tmp_path, _seq_tool(), runtime)
     _keep_work(manager)
     source = tmp_path / "input.fasta"
     source.write_text(">a\nACGT\n")
@@ -294,36 +284,88 @@ def test_inputs_are_mounted_beside_work_and_linked_into_it(tmp_path):
 
     finished = manager.get(record.id)
     assert finished.status == "completed"
-    argv = docker.run_args[0]
-    assert f"type=bind,source={source},target=/inputs/input.fasta,readonly" in argv
-    assert not any("target=/work/" in arg for arg in argv)
-    assert docker.link_at_start == "/inputs/input.fasta"
+    argv = runtime.run_args[0]
+    index = argv.index("/inputs/input.fasta")
+    assert argv[index - 2 : index + 1] == [
+        "--ro-bind",
+        str(source),
+        "/inputs/input.fasta",
+    ]
+    assert "ln -sfn -- /inputs/input.fasta /work/input.fasta" in argv[-1]
     assert [file.name for file in finished.files] == ["out.txt"]
     assert not (_work_root(record) / "inputs").exists()
     assert source.read_text() == ">a\nACGT\n"
     assert finished.params["seq"] == "input.fasta"
-    # Kept for a rerun, which offers the very same files again.
     assert finished.param_files == {"seq": [str(source)]}
 
 
-def test_windows_mounts_inputs_inside_work(tmp_path, monkeypatch):
-    """A symlink needs Developer Mode on Windows, where a file mount inside
-    /work works: the file is mounted under its name, nothing is linked."""
-    monkeypatch.setattr("cpg_runner.runs.LINK_INPUTS", False)
-    docker = WritingDocker()
-    manager = _manager(tmp_path, _seq_tool(), docker)
-    _keep_work(manager)
+def test_visible_input_uses_runtime_guest_path(tmp_path):
     source = tmp_path / "input.fasta"
     source.write_text(">a\nACGT\n")
+
+    class MappedRuntime(WritingRuntime):
+        def guest_path(self, path):
+            if Path(path) == source:
+                return "/mapped/input.fasta"
+            return super().guest_path(path)
+
+    runtime = MappedRuntime()
+    manager = _manager(tmp_path, _seq_tool(), runtime)
+    record = manager.start({"seq": [str(source)]}, 1)
+    wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
+
+    assert record.status == "completed"
+    argv = runtime.run_args[0]
+    index = argv.index("/inputs/input.fasta")
+    assert argv[index - 2 : index + 1] == [
+        "--ro-bind",
+        "/mapped/input.fasta",
+        "/inputs/input.fasta",
+    ]
+
+
+def test_invisible_inputs_are_copied_before_binding(tmp_path):
+    source = tmp_path / "input.fasta"
+    source.write_text(">a\nACGT\n")
+
+    class PartlyVisibleRuntime(WritingRuntime):
+        def guest_path(self, path):
+            return None if Path(path) == source else super().guest_path(path)
+
+    runtime = PartlyVisibleRuntime()
+    manager = _manager(tmp_path, _seq_tool(), runtime)
+    _keep_work(manager)
     record = manager.start({"seq": [str(source)]}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 
     assert manager.get(record.id).status == "completed"
-    argv = docker.run_args[0]
-    assert f"type=bind,source={source},target=/work/input.fasta,readonly" in argv
-    work = _work_root(record) / "work"
-    assert not (work / "input.fasta").is_symlink()
-    assert not (work / "input.fasta").exists()
+    staged = _work_root(record) / "inputs" / source.name
+    assert staged.read_text() == source.read_text()
+    argv = runtime.run_args[0]
+    index = argv.index("/inputs/input.fasta")
+    assert argv[index - 2 : index + 1] == [
+        "--ro-bind",
+        str(staged),
+        "/inputs/input.fasta",
+    ]
+    assert record.param_files == {"seq": [str(source)]}
+
+
+def test_invisible_output_directory_fails_clearly(tmp_path):
+    class InvisibleOutputRuntime(WritingRuntime):
+        def guest_path(self, path):
+            if ".cpg_work" in Path(path).parts:
+                return None
+            return super().guest_path(path)
+
+    runtime = InvisibleOutputRuntime()
+    manager = _manager(tmp_path, make_tool(), runtime)
+    record = manager.start({}, 1)
+    wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
+
+    assert record.status == "failed"
+    assert "Path is not accessible to the Linux runtime" in record.error
+    assert not runtime.run_args
 
 
 def test_setup_files_are_rendered(tmp_path):
@@ -333,7 +375,7 @@ def test_setup_files_are_rendered(tmp_path):
         setup_files=[{"name": "config.txt", "content": "x={{ x }}"}],
         targets=[],
     )
-    manager = _manager(tmp_path, tool, WritingDocker())
+    manager = _manager(tmp_path, tool, WritingRuntime())
     _keep_work(manager)
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
@@ -343,41 +385,45 @@ def test_setup_files_are_rendered(tmp_path):
 
 
 def test_a_run_keeps_the_given_name_or_names_itself(tmp_path):
-    manager = _manager(tmp_path, make_tool(), WritingDocker())
+    manager = _manager(tmp_path, make_tool(), WritingRuntime())
 
     named = manager.start({}, 1, name="  my run  ")
     assert named.name == "my run"
 
     unnamed = manager.start({}, 1)
     # Named after the tool and the day, numbered after the runs before it.
-    assert unnamed.name == f"my tool-{datetime.now(timezone.utc):%Y%m%d}-002"
+    assert unnamed.name == f"my tool-{datetime.now(UTC):%Y%m%d}-002"
 
 
 def test_a_local_run_may_use_more_cpus_than_the_tool_allows(tmp_path):
     """The tool's maximum is the portal's limit, not this computer's."""
-    manager = _manager(tmp_path, make_tool(max_cpus=2), WritingDocker())
+    manager = _manager(tmp_path, make_tool(max_cpus=2), WritingRuntime())
     record = manager.start({}, 8)
     assert record.cpus == 8
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 
 
 def test_a_run_still_gets_the_tools_minimum(tmp_path):
-    manager = _manager(tmp_path, make_tool(min_cpus=4), WritingDocker())
+    manager = _manager(tmp_path, make_tool(min_cpus=4), WritingRuntime())
     record = manager.start({}, 1)
     assert record.cpus == 4
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 
 
 def test_a_run_works_in_the_output_folder_and_cleans_up_afterwards(tmp_path):
-    docker = WritingDocker()
-    manager = _manager(tmp_path, make_tool(), docker)
+    runtime = WritingRuntime()
+    manager = _manager(tmp_path, make_tool(), runtime)
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 
-    work_mount = next(
-        arg for arg in docker.run_args[0] if arg.endswith(",target=/work")
+    argv = runtime.run_args[0]
+    work_dir = Path(
+        next(
+            argv[i + 1]
+            for i in range(len(argv) - 2)
+            if argv[i] == "--bind" and argv[i + 2] == "/work"
+        )
     )
-    work_dir = Path(work_mount.split("source=", 1)[1].split(",", 1)[0])
     assert work_dir == _work_root(record) / "work"
 
     finished = manager.get(record.id)
@@ -393,7 +439,7 @@ def test_a_run_works_in_the_output_folder_and_cleans_up_afterwards(tmp_path):
 
 
 def test_the_work_folder_can_be_kept(tmp_path):
-    manager = _manager(tmp_path, make_tool(), WritingDocker())
+    manager = _manager(tmp_path, make_tool(), WritingRuntime())
     _keep_work(manager)
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
@@ -412,10 +458,11 @@ def test_outputs_come_with_their_provenance(tmp_path):
         post_install="conda install -y fastqc",
         explanation_of_results_markdown="## What you get\n\nOne row per gene.",
     )
+    runtime = WritingRuntime()
     manager = RunManager(
         tool=tool,
         runner=make_runner(),
-        docker=WritingDocker(),
+        runtime=runtime,
         store=_store(tmp_path, tool),
         resources_dir=resources,
         databases=make_databases(tmp_path, tool_id=tool.id),
@@ -424,6 +471,13 @@ def test_outputs_come_with_their_provenance(tmp_path):
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
     record = manager.get(record.id)
     assert record.status == "completed"
+    argv = runtime.run_args[0]
+    index = argv.index(f"/conda/{tool.id}")
+    assert argv[index - 2 : index + 1] == [
+        "--ro-bind",
+        f"{runtime.state}/conda/{tool.id}",
+        f"/conda/{tool.id}",
+    ]
 
     output = Path(record.output_dir)
     readme = (output / "README.md").read_text()
@@ -461,7 +515,7 @@ def test_outputs_come_with_their_provenance(tmp_path):
 
 
 def test_a_tool_without_environment_or_post_install_saves_what_it_has(tmp_path):
-    manager = _manager(tmp_path, make_tool(), WritingDocker())
+    manager = _manager(tmp_path, make_tool(), WritingRuntime())
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 
@@ -473,11 +527,11 @@ def test_a_tool_without_environment_or_post_install_saves_what_it_has(tmp_path):
     assert (output / "log.txt").is_file()
     assert "## Reproducing this run" in readme
     assert "./command.sh" in readme
-    assert "runtime image" in readme
+    assert "Linux runtime" in readme
 
 
 def test_a_failed_run_still_reports_itself(tmp_path):
-    manager = _manager(tmp_path, make_tool(), WritingDocker(write=False))
+    manager = _manager(tmp_path, make_tool(), WritingRuntime(write=False))
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 
@@ -507,7 +561,7 @@ def test_the_readme_names_the_method_without_the_tools_marketing(tmp_path):
             {"badge": "https://img.shields.io/badge/py3-py", "url": "https://x.test"}
         ],
     )
-    manager = _manager(tmp_path, tool, WritingDocker())
+    manager = _manager(tmp_path, tool, WritingRuntime())
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 
@@ -533,7 +587,7 @@ def test_the_readme_records_the_inputs_the_analysis_ran_on(tmp_path):
     )
     sample = tmp_path / "sample.fastq"
     sample.write_text("@read\nACGT\n")
-    manager = _manager(tmp_path, tool, WritingDocker())
+    manager = _manager(tmp_path, tool, WritingRuntime())
     record = manager.start({"sample": [str(sample)], "min_length": 80}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
 

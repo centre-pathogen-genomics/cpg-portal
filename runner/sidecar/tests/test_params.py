@@ -1,8 +1,8 @@
 import pytest
-
 from app.run_spec import render_command
-from cpg_runner.params import resolve_params
 from support import make_tool
+
+from cpg_runner.params import resolve_params
 
 
 def _tool(tmp_path, **overrides):

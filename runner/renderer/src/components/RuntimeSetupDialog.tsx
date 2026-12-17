@@ -28,7 +28,7 @@ function fencedCommands(markdown: string): string[] {
   return commands
 }
 
-export function DockerSetupDialog({
+export function RuntimeSetupDialog({
   open,
   doctor,
   onRefresh,
@@ -44,16 +44,9 @@ export function DockerSetupDialog({
 
   const commands = fencedCommands(doctor.instructions)
 
-  // The sidecar offers at most one repair action per report, but choose a
-  // primary by id priority anyway so the hierarchy stays stable if that ever
-  // changes: starting the installed Docker Desktop is the most useful fix.
-  const primaryAction =
-    doctor.actions.find((action) => action.id === "start-docker") ??
-    doctor.actions[0] ??
-    null
-  const secondaryActions = doctor.actions.filter(
-    (action) => action !== primaryAction,
-  )
+  // The sidecar lists its repair actions most useful first.
+  const [primaryAction = null, ...secondaryActions] = doctor.actions
+  const downloadUrl = doctor.download_url
 
   async function runAction(actionId: string) {
     if (activeAction) return
@@ -90,20 +83,21 @@ export function DockerSetupDialog({
         className="max-w-2xl"
       >
         <DialogHeader>
-          <DialogTitle>Set up Docker</DialogTitle>
+          <DialogTitle>Set up the Linux runtime</DialogTitle>
           <DialogDescription>
-            CPG Runner runs tools with Docker on this computer.
+            CPG Runner runs tools in a Linux runtime on this computer.
           </DialogDescription>
         </DialogHeader>
 
         <div className="max-h-[55vh] space-y-4 overflow-auto pr-1">
+          {doctor.error && (
+            <p className="text-destructive text-sm whitespace-pre-wrap">
+              {doctor.error}
+            </p>
+          )}
           <RenderMarkdown markdown={doctor.instructions} />
           {commands.map((command, index) => (
-            <div
-              // biome-ignore lint/suspicious/noArrayIndexKey: identical commands may repeat
-              key={`${index}-${command}`}
-              className="rounded-md border"
-            >
+            <div key={`${index}-${command}`} className="rounded-md border">
               <pre className="overflow-auto p-3 font-mono text-xs whitespace-pre-wrap">
                 {command}
               </pre>
@@ -153,13 +147,15 @@ export function DockerSetupDialog({
                 {activeAction === action.id ? "Running…" : action.label}
               </Button>
             ))}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => openExternal(doctor.download_url)}
-            >
-              Open Docker download page
-            </Button>
+            {downloadUrl && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => openExternal(downloadUrl)}
+              >
+                Open download page
+              </Button>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <Button

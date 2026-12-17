@@ -16,8 +16,8 @@ import {
   ipcMain,
   Menu,
   type MenuItemConstructorOptions,
-  nativeTheme,
   Notification,
+  nativeTheme,
   type OpenDialogOptions,
   screen,
   shell,
@@ -31,6 +31,9 @@ const SIDECAR_READY = /^CPG_RUNNER_READY (\{.*\})$/
 const SIDECAR_START_TIMEOUT_MS = 120_000
 const SIDECAR_KILL_GRACE_MS = 3_000
 const PACK_EXTENSION = ".cpgpack"
+// The Lima VM (macOS) or WSL distro (Windows) the tools run in; the sidecar
+// creates it under this name.
+const RUNTIME_INSTANCE = "cpg-runner"
 // Format of the app's own data under <userData>, and how often it looks for a
 // newer build of itself.
 const DATA_SCHEMA_VERSION = 1
@@ -271,6 +274,75 @@ function sidecarCommand(
   }
 }
 
+/** The Linux runtime shared by every tool: downloads, VM or distro, state. */
+function runtimeDir(): string {
+  return path.join(app.getPath("userData"), "runtime")
+}
+
+// The bundled `limactl` that runs the tools' Linux VM on macOS; null on the
+// other platforms. From source it comes from `scripts/stage-lima.sh`, staged
+// under runner/vendor beside the bundled main's dist folder.
+function limactlPath(): string | null {
+  if (process.platform !== "darwin") return null
+  const configured = (process.env.CPG_RUNNER_LIMACTL ?? "").trim()
+  if (configured) return path.resolve(configured)
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, "lima", "bin", "limactl")
+  }
+  return path.resolve(
+    path.dirname(process.argv[1] ?? ""),
+    "..",
+    "..",
+    "vendor",
+    "lima",
+    "bin",
+    "limactl",
+  )
+}
+
+function sidecarEnv(): NodeJS.ProcessEnv {
+  const limactl = limactlPath()
+  return limactl === null
+    ? { ...process.env }
+    : { ...process.env, CPG_RUNNER_LIMACTL: limactl }
+}
+
+// The VM (macOS) or distro (Windows) keeps running in the background while
+// the app is open; quitting stops it. Detached and never awaited, so quitting
+// does not wait on it, and a runtime that is already down makes it a no-op.
+function stopRuntime(): void {
+  let program: string
+  let args: string[]
+  let env: NodeJS.ProcessEnv = process.env
+  if (process.platform === "darwin") {
+    const limactl = limactlPath()
+    const limaHome = path.join(runtimeDir(), "lima")
+    if (limactl === null || !fs.existsSync(limactl)) return
+    program = limactl
+    args = ["stop", RUNTIME_INSTANCE]
+    env = { ...process.env, LIMA_HOME: limaHome }
+  } else if (process.platform === "win32") {
+    program = "wsl.exe"
+    args = ["--terminate", RUNTIME_INSTANCE]
+  } else {
+    return
+  }
+  try {
+    const child = spawn(program, args, {
+      detached: true,
+      env,
+      stdio: "ignore",
+      windowsHide: true,
+    })
+    child.on("error", (error) => {
+      console.warn("Could not stop the Linux runtime:", error)
+    })
+    child.unref()
+  } catch (error) {
+    console.warn("Could not stop the Linux runtime:", error)
+  }
+}
+
 function portalBase(): string {
   return portalUrl.replace(/\/+$/, "")
 }
@@ -428,6 +500,32 @@ async function addPortalTool(target: {
   }
 }
 
+// Packs added with 1.x name a Docker image instead of the Linux runtime and
+// cannot open any more. The portal still has the same tool and version, so
+// fetch it again; a tool the portal no longer offers keeps its error.
+async function refreshLegacyPacks(): Promise<void> {
+  for (const tool of listTools()) {
+    let runner: { runtime?: unknown }
+    try {
+      runner = JSON.parse(
+        fs.readFileSync(path.join(packDir(tool.id), "runner.json"), "utf-8"),
+      )
+    } catch {
+      continue
+    }
+    if (runner.runtime !== undefined) continue
+    try {
+      await addPortalTool({ name: tool.name, version: tool.version })
+      mainWindow?.webContents.send("runner:tools-changed")
+    } catch (error) {
+      console.warn(
+        `Could not update ${tool.name} ${tool.version} for the Linux runtime:`,
+        error,
+      )
+    }
+  }
+}
+
 function toolsRoot(): string {
   return path.join(app.getPath("userData"), "tools")
 }
@@ -446,24 +544,32 @@ function databasesDir(): string {
 }
 
 /**
- * Delete database artifacts no tool references any more. Best effort: a
- * failure here must never block removing or replacing a tool, so it is
- * logged and the caller carries on.
+ * Delete what no installed tool uses any more: database artifacts, tool
+ * environments and Linux runtime root filesystems (the latter two only when
+ * the runtime is already up). Best effort: a failure here must never block
+ * removing or replacing a tool, so it is logged and the caller carries on.
  */
-async function collectDatabases(): Promise<void> {
-  const directory = databasesDir()
-  if (!fs.existsSync(path.join(directory, "refs"))) return
+async function collectGarbage(): Promise<void> {
   const { promise, resolve } = Promise.withResolvers<void>()
-  const command = sidecarCommand(["--gc", "--databases-dir", directory])
+  const command = sidecarCommand([
+    "--gc",
+    "--databases-dir",
+    databasesDir(),
+    "--tools-dir",
+    toolsRoot(),
+    "--runtime-dir",
+    runtimeDir(),
+  ])
   if (command === null) return
   let stderr = ""
   let child: ChildProcess
   try {
     child = spawn(command.program, command.args, {
+      env: sidecarEnv(),
       stdio: ["ignore", "ignore", "pipe"],
     })
   } catch (error) {
-    console.warn("Could not clean up database artifacts:", error)
+    console.warn("Could not clean up unused tool data:", error)
     return
   }
   child.stderr?.setEncoding("utf-8")
@@ -471,12 +577,12 @@ async function collectDatabases(): Promise<void> {
     stderr += chunk
   })
   child.on("error", (error) => {
-    console.warn("Could not clean up database artifacts:", error)
+    console.warn("Could not clean up unused tool data:", error)
     resolve()
   })
   child.on("exit", (code) => {
     if (code !== 0) {
-      console.warn(`Database cleanup exited with ${code}: ${stderr.trim()}`)
+      console.warn(`Cleanup exited with ${code}: ${stderr.trim()}`)
     }
     resolve()
   })
@@ -632,13 +738,14 @@ function replaceSameNameAndVersion(
   name: string,
   version: string,
   incomingId: string,
-): void {
+): boolean {
   let ids: string[]
   try {
     ids = fs.readdirSync(toolsRoot())
   } catch {
-    return
+    return false
   }
+  let replaced = false
   for (const candidate of ids) {
     if (candidate === incomingId) continue
     const entry = entryFor(candidate)
@@ -651,15 +758,16 @@ function replaceSameNameAndVersion(
     fs.rmSync(path.join(databasesDir(), "refs", `${candidate}.json`), {
       force: true,
     })
-    void collectDatabases()
+    replaced = true
   }
+  return replaced
 }
 
 // One pack per tool: importing replaces what was there, which is how a tool is
 // updated to a new version.
 function importPack(file: string): ToolEntry {
   const { id, name, version, files } = readPack(file)
-  replaceSameNameAndVersion(name, version, id)
+  const replaced = replaceSameNameAndVersion(name, version, id)
   const directory = packDir(id)
   fs.mkdirSync(directory, { recursive: true })
   for (const [name, content] of Object.entries(files)) {
@@ -674,6 +782,7 @@ function importPack(file: string): ToolEntry {
   stopSidecar(id)
   const entry = entryFor(id)
   if (!entry) throw new Error("The pack could not be read back.")
+  if (replaced) void collectGarbage()
   return entry
 }
 
@@ -919,111 +1028,17 @@ async function showHome(): Promise<void> {
   if (!window.isVisible()) window.show()
 }
 
-// -- docker leftovers -----------------------------------------------------
-//
-// A tool's conda environment lives in a docker named volume, not under the
-// tool's data dir, so deleting the pack leaves it behind. The same minimal
-// PATH problem applies as in the sidecar (runner/sidecar/cpg_runner/
-// docker_cli.py): an app started from Finder or the Start menu may not find
-// `docker`, so the known install locations are searched too.
-
-function dockerCandidates(): string[] {
-  const home = app.getPath("home")
-  if (process.platform === "darwin") {
-    return [
-      path.join(home, ".docker", "bin", "docker"),
-      "/Applications/Docker.app/Contents/Resources/bin/docker",
-      "/usr/local/bin/docker",
-      "/opt/homebrew/bin/docker",
-    ]
-  }
-  if (process.platform === "win32") {
-    const candidates: string[] = []
-    for (const base of [
-      process.env.ProgramFiles,
-      process.env.LOCALAPPDATA,
-      process.env.ProgramData,
-      "C:\\Program Files",
-    ]) {
-      if (base) {
-        candidates.push(
-          path.join(base, "Docker", "Docker", "resources", "bin", "docker.exe"),
-        )
-      }
-    }
-    candidates.push(path.join(home, ".docker", "bin", "docker.exe"))
-    return candidates
-  }
-  return [
-    path.join(home, ".docker", "bin", "docker"),
-    "/usr/bin/docker",
-    "/usr/local/bin/docker",
-    "/snap/bin/docker",
-  ]
-}
-
-function resolveDockerBinary(): string {
-  const configured = (process.env.DOCKER_BIN ?? "").trim()
-  if (configured && (path.isAbsolute(configured) || configured.includes(path.sep))) {
-    return configured
-  }
-  const name =
-    configured || (process.platform === "win32" ? "docker.exe" : "docker")
-  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
-    if (!dir) continue
-    const candidate = path.join(dir, name)
-    if (fs.existsSync(candidate)) return candidate
-  }
-  for (const candidate of dockerCandidates()) {
-    if (fs.existsSync(candidate)) return candidate
-  }
-  return configured || name
-}
-
-function runDocker(args: string[]): Promise<number> {
-  const { promise, resolve } = Promise.withResolvers<number>()
-  const child = spawn(resolveDockerBinary(), args, { stdio: "ignore" })
-  child.on("error", (error) => {
-    console.error(`docker ${args.join(" ")} failed: ${String(error)}`)
-    resolve(1)
-  })
-  child.on("exit", (code) => resolve(code ?? 1))
-  return promise
-}
-
-/**
- * Delete the docker volumes a removed tool owned. Best effort: a missing
- * volume or a stopped docker daemon must never block removing the tool, so
- * failures are logged and the caller carries on.
- *
- * `remainingTools` is how many tools are left after this one is gone: the
- * shared package cache (`cpg-runner-conda-pkgs`, hundreds of MB) is only
- * dropped when no tool can use it any more.
- */
-async function removeToolVolumes(
-  toolId: string,
-  remainingTools: number,
-): Promise<void> {
-  await runDocker(["volume", "rm", "-f", `cpg-runner-conda-${toolId}`])
-  if (remainingTools === 0) {
-    await runDocker(["volume", "rm", "-f", "cpg-runner-conda-pkgs"])
-  }
-}
-
-// Deleting a tool takes its pack, runner data and docker volumes; outputs
-// already copied to the output folder stay. The tool's server stops first,
-// then the window is told to leave that tool's route, so no poll is left
-// answering 502s.
+// Deleting a tool takes its pack, runner data and (through the cleanup run)
+// its environment in the Linux runtime; outputs already copied to the output
+// folder stay. The tool's server stops first, then the window is told to
+// leave that tool's route, so no poll is left answering 502s.
 async function removeTool(toolId: string): Promise<void> {
   stopSidecar(toolId)
   fs.rmSync(path.join(toolsRoot(), toolId), { recursive: true, force: true })
   fs.rmSync(path.join(databasesDir(), "refs", `${toolId}.json`), {
     force: true,
   })
-  await collectDatabases()
-  // The pack/data deletion above does not touch docker: remove the tool's
-  // conda volume (and, once the last tool is gone, the shared package cache).
-  await removeToolVolumes(toolId, listTools().length)
+  await collectGarbage()
   if (lastToolId === toolId) lastToolId = null
   // The page decides where to go when the tool it shows is the one that went.
   mainWindow?.webContents.send("runner:tool-removed", { toolId })
@@ -1304,6 +1319,8 @@ function startSidecar(toolId: string): Promise<number> {
     resources,
     "--databases-dir",
     databasesDir(),
+    "--runtime-dir",
+    runtimeDir(),
   ])
   if (command === null) {
     // A build without its sidecar must say so, not fail with ENOENT later.
@@ -1318,11 +1335,7 @@ function startSidecar(toolId: string): Promise<number> {
   let child: ChildProcess
   try {
     child = spawn(command.program, command.args, {
-      env: {
-        ...process.env,
-        CPG_RUNNER_TOKEN: token,
-        DOCKER_BIN: process.env.DOCKER_BIN || "docker",
-      },
+      env: { ...sidecarEnv(), CPG_RUNNER_TOKEN: token },
       stdio: ["ignore", "pipe", "pipe"],
     })
   } catch (error) {
@@ -1872,6 +1885,7 @@ function start(): void {
     shuttingDown = true
     closeSplash()
     stopAllSidecars()
+    stopRuntime()
   })
 
   app
@@ -1915,6 +1929,7 @@ function start(): void {
         clearTimeout(splashTimer)
         closeSplash()
         void checkForAppUpdate()
+        void refreshLegacyPacks()
         setInterval(
           () => void checkForAppUpdate(),
           UPDATE_CHECK_INTERVAL_MS,

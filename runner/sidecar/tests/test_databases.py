@@ -5,6 +5,20 @@ import threading
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+from support import (
+    DataRuntime,
+    FakeDoctor,
+    FakeRunManager,
+    FakeRuntime,
+    WritingRuntime,
+    make_database,
+    make_databases,
+    make_runner,
+    make_tool,
+    wait_for,
+)
+
 from cpg_runner.__main__ import main
 from cpg_runner.api import create_app
 from cpg_runner.config import Resources, load_resources
@@ -14,23 +28,9 @@ from cpg_runner.databases import (
     gc_databases,
     hash_key,
 )
-from cpg_runner.docker_args import build_data_install_args
 from cpg_runner.installer import InstallCancelled, Installer
 from cpg_runner.runs import TERMINAL_STATUSES, RunManager
 from cpg_runner.state import StateStore
-from fastapi.testclient import TestClient
-from support import (
-    DataDocker,
-    FakeDocker,
-    FakeDoctor,
-    FakeRunManager,
-    WritingDocker,
-    make_database,
-    make_databases,
-    make_runner,
-    make_tool,
-    wait_for,
-)
 
 HEADERS = {"X-CPG-Token": "test"}
 TOKEN = "test"
@@ -48,13 +48,13 @@ def _state(tmp_path: Path, tool) -> StateStore:
     return store
 
 
-def _install(store: DatabaseStore, key: str, docker=None) -> None:
+def _install(store: DatabaseStore, key: str, runtime=None) -> None:
     store.install(
         key,
         {},
         force=False,
-        docker=docker or DataDocker(),
-        image_tag="cpg-runner-runtime:1",
+        runtime=runtime or DataRuntime(),
+        config=make_runner().runtime,
         log=lambda line: None,
     )
 
@@ -62,13 +62,13 @@ def _install(store: DatabaseStore, key: str, docker=None) -> None:
 def _manager(
     tmp_path: Path,
     tool,
-    docker,
+    runtime,
     databases: DatabaseStore,
 ) -> RunManager:
     return RunManager(
         tool=tool,
         runner=make_runner(),
-        docker=docker,
+        runtime=runtime,
         store=_state(tmp_path, tool),
         resources_dir=tmp_path / "resources",
         databases=databases,
@@ -160,10 +160,10 @@ def test_uninstall_falls_back_to_another_installed_version(tmp_path):
 
 def test_a_failed_install_is_reported(tmp_path):
     store = make_databases(tmp_path, entries=[make_database()])
-    docker = DataDocker(returncode=1)
+    runtime = DataRuntime(returncode=1)
 
     with pytest.raises(Exception, match="line one"):
-        _install(store, "mlst@1", docker=docker)
+        _install(store, "mlst@1", runtime=runtime)
 
     view = store.views()[0]
     assert view.status == "failed"
@@ -176,11 +176,11 @@ def test_a_database_reports_installing_while_its_command_runs(tmp_path):
     started = threading.Event()
     release = threading.Event()
 
-    class BlockingDocker(DataDocker):
-        def run(self, args, on_line) -> int:
+    class BlockingDataRuntime(DataRuntime):
+        def exec(self, args, on_line, name=None) -> int:
             started.set()
             assert release.wait(5)
-            return super().run(args, on_line)
+            return super().exec(args, on_line, name=name)
 
     thread = threading.Thread(
         target=store.install,
@@ -188,8 +188,8 @@ def test_a_database_reports_installing_while_its_command_runs(tmp_path):
             "key": "mlst@1",
             "values": {},
             "force": False,
-            "docker": BlockingDocker(),
-            "image_tag": "cpg-runner-runtime:1",
+            "runtime": BlockingDataRuntime(),
+            "config": make_runner().runtime,
             "log": lambda line: None,
         },
         daemon=True,
@@ -206,25 +206,69 @@ def test_a_database_reports_installing_while_its_command_runs(tmp_path):
     ]
 
 
-def test_data_install_args_mount_data_and_config(tmp_path):
-    args = build_data_install_args(
-        docker_bin="docker",
-        tool_id="tool-1",
-        image_tag="cpg-runner-runtime:1",
-        artifact_dir=tmp_path / "staging",
-        config_dir=tmp_path / "config",
-        env_file=tmp_path / "env",
-        install_command="build-data",
+def test_database_install_uses_guest_mounts_and_environment(tmp_path):
+    entry = make_database(install_vars=[{"name": "TOKEN", "secret": True}])
+    store = make_databases(tmp_path, entries=[entry])
+
+    class MappedRuntime(FakeRuntime):
+        def __init__(self):
+            super().__init__()
+            self.paths = {}
+
+        def guest_path(self, path):
+            guest = f"/guest/{path.name}"
+            self.paths[guest] = path
+            return guest
+
+        def exec(self, args, on_line, name=None):
+            data = self.paths[args[args.index("/data") - 1]]
+            (data / "data.txt").write_text("db\n")
+            return super().exec(args, on_line, name=name)
+
+    runtime = MappedRuntime()
+    store.install(
+        "mlst@1",
+        {"TOKEN": "secret=with spaces\u2028and unicode"},
+        force=False,
+        runtime=runtime,
+        config=make_runner().runtime,
+        log=lambda line: None,
     )
 
-    assert args[:3] == ["docker", "run", "--rm"]
-    assert args[args.index("--name") + 1] == "cpg-runner-data-tool-1"
-    # Database installs download data, so they always have network access.
-    assert args[args.index("--network") + 1] == "bridge"
-    assert f"type=bind,source={tmp_path / 'staging'},target=/data" in args
-    assert f"type=bind,source={tmp_path / 'config'},target=/config" in args
-    assert args[args.index("--env-file") + 1] == str(tmp_path / "env")
-    assert args[-3:] == ["/bin/bash", "-lc", "build-data"]
+    args = runtime.run_args[0]
+    for target in ("/data", "/config"):
+        index = args.index(target)
+        assert args[index - 2] == "--bind"
+        assert args[index - 1] in runtime.paths
+    env = {
+        args[index + 1]: args[index + 2]
+        for index, arg in enumerate(args)
+        if arg == "--setenv"
+    }
+    assert env["CPG_DATA_DIR"] == "/data"
+    assert env["CPG_DATA_CONFIG"] == "/config"
+    assert env["CPG_DATA_NAME"] == "mlst"
+    assert env["CPG_DATA_VERSION"] == "1"
+    assert env["TOKEN"] == "secret=with spaces\u2028and unicode"
+    assert "--unshare-net" not in args
+    assert args[args.index("--chdir") + 1] == "/data"
+    assert args[-3:] == ["/bin/bash", "-c", "echo building mlst 1"]
+    assert runtime.names == ["data-tool-1"]
+    assert (store.artifacts_dir / hash_key("mlst@1") / "data.txt").read_text() == "db\n"
+
+
+def test_database_install_rejects_an_inaccessible_store(tmp_path):
+    store = make_databases(tmp_path, entries=[make_database()])
+
+    class InaccessibleRuntime(FakeRuntime):
+        def guest_path(self, path):
+            return None
+
+    runtime = InaccessibleRuntime()
+    with pytest.raises(DatabaseError, match="not accessible"):
+        _install(store, "mlst@1", runtime=runtime)
+    assert not runtime.run_args
+    assert store.views()[0].status == "failed"
 
 
 def test_the_installer_installs_the_selected_databases(tmp_path):
@@ -232,10 +276,10 @@ def test_the_installer_installs_the_selected_databases(tmp_path):
     optional = make_database(name="kraken", required=False)
     store = make_databases(tmp_path, entries=[required, optional])
     tool = make_tool()
-    docker = DataDocker()
+    runtime = DataRuntime()
     installer = Installer(
         resources=Resources(tool=tool, runner=make_runner()),
-        docker=docker,
+        runtime=runtime,
         doctor=FakeDoctor(),
         store=_state(tmp_path, tool),
         databases=store,
@@ -246,32 +290,30 @@ def test_the_installer_installs_the_selected_databases(tmp_path):
     installer.start()
     wait_for(lambda: installer.state == "installed")
 
-    statuses = {
-        view.database.name: view.status for view in store.views()
-    }
+    statuses = {view.database.name: view.status for view in store.views()}
     assert statuses == {"kraken": "uninstalled", "mlst": "installed"}
-    assert docker.run_args[0][docker.run_args[0].index("--name") + 1] == (
-        "cpg-runner-data-tool-1"
-    )
+    assert "data-tool-1" in runtime.names
 
 
-class CancellingDataDocker(DataDocker):
-    """Blocks inside the install command until a cancel removes the container."""
+class CancellingDataRuntime(DataRuntime):
+    """Blocks inside the install command until the runtime kills it."""
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def run(self, args, on_line) -> int:
+    def exec(self, args, on_line, name=None) -> int:
         self.run_args.append(args)
+        self.names.append(name)
         self.started.set()
         self.release.wait(5)
         return 0
 
-    def rm_force(self, name: str) -> int:
-        self.release.set()
-        return super().rm_force(name)
+    def kill(self, name: str):
+        if name == "data-tool-1":
+            self.release.set()
+        return super().kill(name)
 
 
 def test_cancelling_a_database_install_reports_a_cancel(tmp_path):
@@ -279,10 +321,10 @@ def test_cancelling_a_database_install_reports_a_cancel(tmp_path):
     failure, so the panel re-enables and offers Install again."""
     store = make_databases(tmp_path, entries=[make_database()])
     tool = make_tool()
-    docker = CancellingDataDocker()
+    runtime = CancellingDataRuntime()
     installer = Installer(
         resources=Resources(tool=tool, runner=make_runner()),
-        docker=docker,
+        runtime=runtime,
         doctor=FakeDoctor(),
         store=_state(tmp_path, tool),
         databases=store,
@@ -297,10 +339,11 @@ def test_cancelling_a_database_install_reports_a_cancel(tmp_path):
 
     thread = threading.Thread(target=install)
     thread.start()
-    wait_for(docker.started.is_set)
+    wait_for(runtime.started.is_set)
     installer.cancel()
     wait_for(lambda: not thread.is_alive())
 
+    assert "data-tool-1" in runtime.removed
     assert len(failures) == 1
     assert isinstance(failures[0], InstallCancelled)
     # A cancel leaves the version uninstalled, not failed.
@@ -312,13 +355,11 @@ def test_cancelling_a_database_install_reports_a_cancel(tmp_path):
 def test_the_installer_installs_only_the_default_version(tmp_path):
     """A required database may offer several versions; the tool gets the
     pack's default, and the user can install another later."""
-    store = make_databases(
-        tmp_path, entries=[make_database(versions=["1", "2"])]
-    )
+    store = make_databases(tmp_path, entries=[make_database(versions=["1", "2"])])
     tool = make_tool()
     installer = Installer(
         resources=Resources(tool=tool, runner=make_runner()),
-        docker=DataDocker(),
+        runtime=DataRuntime(),
         doctor=FakeDoctor(),
         store=_state(tmp_path, tool),
         databases=store,
@@ -335,8 +376,8 @@ def test_a_run_mounts_and_renders_its_database(tmp_path):
     store = make_databases(tmp_path, entries=[make_database()])
     _install(store, "mlst@1")
     tool = make_tool(command="cat {{ database.path }}/data.txt > out.txt")
-    docker = WritingDocker()
-    manager = _manager(tmp_path, tool, docker, store)
+    runtime = WritingRuntime()
+    manager = _manager(tmp_path, tool, runtime, store)
 
     record = manager.start({}, 1)
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
@@ -353,9 +394,8 @@ def test_a_run_mounts_and_renders_its_database(tmp_path):
             "content_sha256": None,
         }
     ]
-    assert any(
-        arg.endswith("target=/data/mlst,readonly") for arg in docker.run_args[0]
-    )
+    args = runtime.run_args[0]
+    assert args[args.index("/data/mlst") - 2] == "--ro-bind"
 
 
 def test_mount_plan_honours_a_run_selection(tmp_path):
@@ -367,9 +407,7 @@ def test_mount_plan_honours_a_run_selection(tmp_path):
     _install(store, "mlst@2")
 
     assert [plan.key for plan in store.mount_plan()] == ["mlst@1"]
-    assert [plan.key for plan in store.mount_plan({"mlst": "mlst@2"})] == [
-        "mlst@2"
-    ]
+    assert [plan.key for plan in store.mount_plan({"mlst": "mlst@2"})] == ["mlst@2"]
     with pytest.raises(DatabaseError, match="not installed"):
         store.mount_plan({"mlst": "mlst@3"})
     with pytest.raises(DatabaseError, match="mounts no database"):
@@ -383,11 +421,9 @@ def test_a_run_can_pick_a_non_default_version(tmp_path):
     )
     _install(store, "mlst@1")
     _install(store, "mlst@2")
-    tool = make_tool(
-        command="cat {{ databases['mlst'].path }}/data.txt > out.txt"
-    )
-    docker = WritingDocker()
-    manager = _manager(tmp_path, tool, docker, store)
+    tool = make_tool(command="cat {{ databases['mlst'].path }}/data.txt > out.txt")
+    runtime = WritingRuntime()
+    manager = _manager(tmp_path, tool, runtime, store)
 
     record = manager.start({}, 1, databases={"mlst": "mlst@2"})
     wait_for(lambda: manager.get(record.id).status in TERMINAL_STATUSES)
@@ -403,35 +439,31 @@ def test_a_run_can_pick_a_non_default_version(tmp_path):
             "content_sha256": None,
         }
     ]
-    assert any(
-        arg.endswith("target=/data/mlst,readonly") for arg in docker.run_args[0]
-    )
+    args = runtime.run_args[0]
+    assert args[args.index("/data/mlst") - 2] == "--ro-bind"
 
 
 def test_a_run_refuses_a_missing_required_database(tmp_path):
     store = make_databases(tmp_path, entries=[make_database()])
-    manager = _manager(tmp_path, make_tool(), FakeDocker(), store)
+    manager = _manager(tmp_path, make_tool(), FakeRuntime(), store)
 
-    with pytest.raises(
-        ValueError, match="Required database not installed: mlst"
-    ):
+    with pytest.raises(ValueError, match="Required database not installed: mlst"):
         manager.start({}, 1)
 
 
-def _client(
-    tmp_path: Path, store: DatabaseStore, *, docker=None
-) -> TestClient:
+def _client(tmp_path: Path, store: DatabaseStore, *, runtime=None) -> TestClient:
     tool = make_tool()
     state = _state(tmp_path, tool)
+    runtime = runtime or DataRuntime()
     app = create_app(
         token=TOKEN,
         tool=tool,
         runner=make_runner(),
-        docker=FakeDocker(),
+        runtime=runtime,
         doctor=FakeDoctor(),
         installer=Installer(
             resources=Resources(tool=tool, runner=make_runner()),
-            docker=docker or DataDocker(),
+            runtime=runtime,
             doctor=FakeDoctor(),
             store=state,
             databases=store,
@@ -467,13 +499,9 @@ def test_the_api_installs_updates_and_uninstalls_a_database(tmp_path):
 def test_the_api_update_installs_a_new_dated_version_for_a_rolling_database(
     tmp_path,
 ):
-    store = make_databases(
-        tmp_path, entries=[make_database(versioning="rolling")]
-    )
+    store = make_databases(tmp_path, entries=[make_database(versioning="rolling")])
     client = _client(tmp_path, store)
-    installed = client.post(
-        "/api/data/mlst@latest/install", json={}, headers=HEADERS
-    )
+    installed = client.post("/api/data/mlst@latest/install", json={}, headers=HEADERS)
     assert installed.status_code == 200, installed.text
     first = installed.json()
     assert first["key"] != "mlst@latest"
@@ -582,8 +610,8 @@ def test_a_pinned_new_version_needs_a_label(tmp_path):
 
 def test_the_api_update_can_replace_the_current_version(tmp_path):
     store = make_databases(tmp_path, entries=[make_database()])
-    docker = DataDocker()
-    client = _client(tmp_path, store, docker=docker)
+    runtime = DataRuntime()
+    client = _client(tmp_path, store, runtime=runtime)
     client.post("/api/data/mlst@1/install", json={}, headers=HEADERS)
 
     response = client.post(
@@ -597,14 +625,12 @@ def test_the_api_update_can_replace_the_current_version(tmp_path):
     assert replaced["key"] == "mlst@1"
     assert replaced["status"] == "installed"
     # The install command ran again, over the same shared version.
-    assert len(docker.run_args) == 2
+    assert len(runtime.run_args) == 2
     assert [view.key for view in store.views()] == ["mlst@1"]
 
 
 def test_a_rolling_database_installs_as_a_dated_version(tmp_path):
-    entry = make_database(
-        version="20261129.055233", versioning="rolling"
-    )
+    entry = make_database(version="20261129.055233", versioning="rolling")
     store = make_databases(tmp_path, entries=[entry])
     # A rolling database's versions are portal artifacts, not definitions: the
     # runner only carries one "fetch current data" prompt.
@@ -686,8 +712,8 @@ def test_uninstalling_a_rolling_snapshot_removes_it_and_restores_the_prompt(
         "mlst@latest",
         {},
         version="20260102.000000",
-        docker=DataDocker(),
-        image_tag="cpg-runner-runtime:1",
+        runtime=DataRuntime(),
+        config=make_runner().runtime,
         log=lambda line: None,
     )
     assert replacement.key == "mlst@20260102.000000"
@@ -775,14 +801,14 @@ def test_the_api_installs_only_the_chosen_databases(tmp_path):
     )
     assert response.status_code == 202, response.text
     wait_for(
-        lambda: {
-            view.database.name: view.status for view in store.views()
-        }
-        == {"kraken": "installed", "mlst": "uninstalled"}
+        lambda: (
+            {view.database.name: view.status for view in store.views()}
+            == {"kraken": "installed", "mlst": "uninstalled"}
+        )
     )
 
 
-def test_gc_removes_unreferenced_artifacts(tmp_path):
+def test_gc_removes_unreferenced_artifacts(tmp_path, monkeypatch):
     store = make_databases(tmp_path, entries=[make_database()])
     _install(store, "mlst@1")
     artifacts = tmp_path / "databases" / "artifacts"
@@ -790,20 +816,30 @@ def test_gc_removes_unreferenced_artifacts(tmp_path):
     leftover.mkdir()
 
     store.ref_path.unlink()
-    assert main(["--gc", "--databases-dir", str(tmp_path / "databases")]) == 0
+    monkeypatch.setattr("cpg_runner.__main__.make_runtime", lambda *args: FakeRuntime())
+    assert (
+        main(
+            [
+                "--gc",
+                "--databases-dir",
+                str(tmp_path / "databases"),
+                "--tools-dir",
+                str(tmp_path / "tools"),
+                "--runtime-dir",
+                str(tmp_path / "runtime"),
+            ]
+        )
+        == 0
+    )
 
     assert not leftover.exists()
     assert [path for path in artifacts.iterdir() if path.is_dir()] == []
 
 
 def test_gc_keeps_an_artifact_another_tool_references(tmp_path):
-    store = make_databases(
-        tmp_path, entries=[make_database()], tool_id="tool-1"
-    )
+    store = make_databases(tmp_path, entries=[make_database()], tool_id="tool-1")
     _install(store, "mlst@1")
-    other = make_databases(
-        tmp_path, entries=[make_database()], tool_id="tool-2"
-    )
+    other = make_databases(tmp_path, entries=[make_database()], tool_id="tool-2")
 
     gc_databases(tmp_path / "databases")
 

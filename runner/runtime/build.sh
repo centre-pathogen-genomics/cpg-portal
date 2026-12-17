@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Build the CPG Runner runtime image for linux/amd64 and linux/arm64,
-# save both images as docker archives and write their sha256 checksums.
+# Build the CPG Runner runtime image for linux/amd64 and linux/arm64, export
+# each as a rootfs tarball (what the app extracts into its Linux runtime), also
+# save it as a docker archive (what 1.0.x apps load), and write the sha256
+# checksums of both.
 #
 # Output (inside runner/artifacts/runtime/):
+#   linux-amd64.rootfs.tar.gz, linux-amd64.rootfs.tar.gz.sha256
 #   linux-amd64.tar, linux-amd64.tar.sha256
+#   linux-arm64.rootfs.tar.gz, linux-arm64.rootfs.tar.gz.sha256
 #   linux-arm64.tar, linux-arm64.tar.sha256
 set -euo pipefail
 
@@ -85,6 +89,20 @@ for arch in ${PLATFORMS}; do
   echo "==> Saving ${tag_path}"
   docker save "${RUNNER_RUNTIME_TAG}" -o "${tag_path}"
   sha256_file "${tag_path}" | tr -d '[:space:]' > "${tag_path}.sha256"
+
+  # The container's filesystem, flattened: the image's rootfs. `gzip -n` keeps
+  # the file name and time out of the gzip header. The container never runs;
+  # the command only lets an image without one be created.
+  rootfs_path="${ARTIFACTS_DIR}/linux-${arch}.rootfs.tar.gz"
+  echo "==> Exporting ${rootfs_path}"
+  container="$(docker create --platform "linux/${arch}" "${RUNNER_RUNTIME_TAG}" /bin/true)"
+  if ! docker export "${container}" | gzip -n > "${rootfs_path}"; then
+    docker rm -f "${container}" >/dev/null
+    rm -f "${rootfs_path}"
+    exit 1
+  fi
+  docker rm -f "${container}" >/dev/null
+  sha256_file "${rootfs_path}" | tr -d '[:space:]' > "${rootfs_path}.sha256"
   built_any=1
 
   if [ ! -f "${LOCK_FILE}" ]; then
@@ -105,5 +123,6 @@ fi
 
 echo "==> Runtime artifacts:"
 for arch in ${PLATFORMS}; do
-  ls -l "${ARTIFACTS_DIR}/linux-${arch}.tar" "${ARTIFACTS_DIR}/linux-${arch}.tar.sha256"
+  ls -l "${ARTIFACTS_DIR}/linux-${arch}.rootfs.tar.gz" "${ARTIFACTS_DIR}/linux-${arch}.rootfs.tar.gz.sha256" \
+    "${ARTIFACTS_DIR}/linux-${arch}.tar" "${ARTIFACTS_DIR}/linux-${arch}.tar.sha256"
 done

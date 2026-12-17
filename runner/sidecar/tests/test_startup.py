@@ -1,7 +1,11 @@
-from cpg_runner.config import load_resources
+import pytest
+from pydantic import ValidationError
+from support import FakeRuntime, make_databases, make_runner, make_tool
+
+from cpg_runner.__main__ import main
+from cpg_runner.config import RunnerConfig, load_resources
 from cpg_runner.runs import RunManager
 from cpg_runner.state import StateStore
-from support import FakeDocker, make_databases, make_runner, make_tool
 
 
 def test_pack_network_seeds_the_run_setting_once(tmp_path):
@@ -63,6 +67,42 @@ def test_runner_config_defaults_network_for_old_packs(tmp_path):
     assert resources.runner.network == "default"
 
 
+def test_runtime_config_is_required():
+    payload = make_runner().model_dump(exclude={"runtime"})
+    with pytest.raises(ValidationError):
+        RunnerConfig.model_validate(payload)
+
+
+def test_cli_requires_runtime_dir(monkeypatch, capsys):
+    monkeypatch.setenv("CPG_RUNNER_TOKEN", "test")
+    assert (
+        main(
+            [
+                "--data-dir",
+                "data",
+                "--documents-dir",
+                "documents",
+                "--resources-dir",
+                "resources",
+                "--databases-dir",
+                "databases",
+            ]
+        )
+        == 2
+    )
+    assert "--runtime-dir is required" in capsys.readouterr().err
+
+
+def test_gc_requires_runtime_and_tools_dirs(tmp_path, capsys):
+    assert main(["--gc", "--databases-dir", str(tmp_path)]) == 2
+    assert "--tools-dir is required" in capsys.readouterr().err
+    assert (
+        main(["--gc", "--databases-dir", str(tmp_path), "--tools-dir", str(tmp_path)])
+        == 2
+    )
+    assert "--runtime-dir is required" in capsys.readouterr().err
+
+
 def test_interrupted_runs_become_failed_and_are_removed(tmp_path):
     tool = make_tool()
     store = StateStore(
@@ -89,11 +129,11 @@ def test_interrupted_runs_become_failed_and_are_removed(tmp_path):
             "files": [],
         }
     )
-    docker = FakeDocker()
+    runtime = FakeRuntime()
     manager = RunManager(
         tool=tool,
         runner=make_runner(),
-        docker=docker,
+        runtime=runtime,
         store=store,
         resources_dir=tmp_path / "resources",
         databases=make_databases(tmp_path, tool_id=tool.id),
@@ -102,5 +142,5 @@ def test_interrupted_runs_become_failed_and_are_removed(tmp_path):
     assert record.status == "failed"
     assert record.error == "Runner was closed before the run finished"
     assert record.finished_at is not None
-    assert "cpg-runner-run-old-run" in docker.removed
+    assert runtime.removed == []
     assert store.read_run("old-run")["status"] == "failed"

@@ -25,6 +25,12 @@ mac:
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
+  extraResources:
+    # limactl and its Linux guest agent, which run the app's Linux VM. Staged
+    # per architecture by scripts/stage-lima.sh (build-apps.sh runs it). The
+    # inherited entitlements carry com.apple.security.virtualization, without
+    # which limactl cannot start a VM.
+    - { from: vendor/lima, to: lima }
 win: { icon: build/icon.ico, target: [{ target: zip, arch: [x64] }] }
 linux:
   { icon: build/icon.png, target: [{ target: zip, arch: [x64] }], category: Science }

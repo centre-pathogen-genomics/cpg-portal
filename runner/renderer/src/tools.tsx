@@ -96,7 +96,7 @@ export function ToolsPage() {
           </div>
           <p className="text-muted-foreground mt-2 text-sm">
             {firstRun
-              ? "Tools from the CPG portal run on this computer. Input files never leave it; the portal supplies the tool definitions and the runtime image."
+              ? "Tools from the CPG portal run on this computer. Input files never leave it; the portal supplies the tool definitions and the Linux runtime they run in."
               : "Pick a tool in the sidebar to run it here, or add another one."}
           </p>
 

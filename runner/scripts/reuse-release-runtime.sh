@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 #
-# Reuse the previous runner release's runtime image when runner/runtime has not
-# changed since it, instead of rebuilding it.
+# Reuse the previous runner release's runtime (rootfs tarballs and Docker
+# archives) when runner/runtime has not changed since it, instead of
+# rebuilding it.
 #
 # Usage:
 #   runner/scripts/reuse-release-runtime.sh <release tag>
 #
-# The image build is not reproducible: every rebuild yields new bytes and a new
-# checksum under the same RUNNER_RUNTIME_TAG. An installed pack pins the
-# checksum of the image served when it was downloaded, so a rebuild for an app
-# release that did not touch the runtime would leave every such pack unable to
-# download the image again. Reusing the previous release's archives keeps the
-# checksum stable until runner/runtime changes.
+# The image build is not reproducible: every rebuild yields new bytes and new
+# checksums. An installed pack pins the checksums of the runtime served when it
+# was downloaded, so a rebuild for an app release that did not touch the
+# runtime would leave every such pack unable to download it again. Reusing the
+# previous release's files keeps the checksums stable until runner/runtime
+# changes. Both outputs of a build are reused together or not at all, so they
+# always hold the same image.
 #
-# On reuse, the archives and their checksums are verified and placed in
+# On reuse, the files and their checksums are verified and placed in
 # runner/artifacts/runtime/, where runner/runtime/build.sh would have written
 # them, and "reused=true" is appended to $GITHUB_OUTPUT when it is set.
 # Otherwise nothing is written and the caller builds. Needs gh (GH_TOKEN,
@@ -27,6 +29,9 @@ ARTIFACTS_DIR="${RUNNER_DIR}/artifacts/runtime"
 
 # Mirrors RUNTIME_ARCHES in backend/app/api/routes/runner.py.
 RUNTIME_ARCHES=(linux-arm64 linux-amd64)
+# What runner/runtime/build.sh writes per architecture, each next to its
+# <file>.sha256: the rootfs tarball, and the Docker archive 1.0.x apps load.
+RUNTIME_SUFFIXES=(.rootfs.tar.gz .tar)
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 build() { printf 'Building the runtime: %s\n' "$*"; exit 0; }
@@ -56,24 +61,31 @@ fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
-patterns=()
+files=()
 for arch in "${RUNTIME_ARCHES[@]}"; do
-  patterns+=(--pattern "${arch}.tar" --pattern "${arch}.tar.sha256")
+  for suffix in "${RUNTIME_SUFFIXES[@]}"; do
+    files+=("${arch}${suffix}")
+  done
+done
+patterns=()
+for file in "${files[@]}"; do
+  patterns+=(--pattern "${file}" --pattern "${file}.sha256")
 done
 gh release download "${previous}" --dir "${tmp}" "${patterns[@]}" ||
   build "could not download the runtime of ${previous}"
 
-for arch in "${RUNTIME_ARCHES[@]}"; do
-  [ -f "${tmp}/${arch}.tar" ] && [ -f "${tmp}/${arch}.tar.sha256" ] ||
-    build "${previous} has no ${arch} runtime"
-  expected="$(tr -d '[:space:]' <"${tmp}/${arch}.tar.sha256")"
-  [ "${expected}" = "$(sha256_of "${tmp}/${arch}.tar")" ] ||
-    die "Checksum mismatch for ${arch}.tar of ${previous}"
+# A release from before the rootfs tarballs existed lacks them: rebuild both.
+for file in "${files[@]}"; do
+  [ -f "${tmp}/${file}" ] && [ -f "${tmp}/${file}.sha256" ] ||
+    build "${previous} has no ${file}"
+  expected="$(tr -d '[:space:]' <"${tmp}/${file}.sha256")"
+  [ "${expected}" = "$(sha256_of "${tmp}/${file}")" ] ||
+    die "Checksum mismatch for ${file} of ${previous}"
 done
 
 mkdir -p "${ARTIFACTS_DIR}"
-for arch in "${RUNTIME_ARCHES[@]}"; do
-  mv -f "${tmp}/${arch}.tar" "${tmp}/${arch}.tar.sha256" "${ARTIFACTS_DIR}/"
+for file in "${files[@]}"; do
+  mv -f "${tmp}/${file}" "${tmp}/${file}.sha256" "${ARTIFACTS_DIR}/"
 done
 printf 'Reusing the runtime of %s: runner/runtime is unchanged\n' "${previous}"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then

@@ -2,7 +2,32 @@
 
 The desktop app that runs a tool on the visitor's own machine. It is an
 Electron shell around two things: a Python sidecar that serves the local API and
-drives Docker, and a renderer that reuses the portal's components.
+runs tools in a Linux runtime the app brings itself, and a renderer that reuses
+the portal's components. No Docker is needed.
+
+## The Linux runtime
+
+Tools need Linux, so every OS gets one, and in all of them a run executes in the
+same root filesystem (the image built from `runtime/Dockerfile`, exported as a
+tarball) under bubblewrap, with the portal sandbox's layout: `/work`, `/tmp`,
+inputs read-only at `/inputs/<name>`, the tool's conda environment at
+`/conda/<tool id>`, databases at `/data/<name>`, and no network unless the run
+allows it.
+
+| Host | Where Linux comes from | Admin rights |
+|---|---|---|
+| macOS 13+ | a Lima VM (`vmType: vz`) the app creates under `<userData>/runtime/lima`, from `sidecar/cpg_runner/vm/cpg-vm.yaml`; `limactl` ships in the app (`runner/lima/lima.lock`, staged by `scripts/stage-lima.sh`). The home folder and `/Volumes` are shared at the same paths. | none |
+| Windows | a WSL 2 distro, `cpg-runner`, imported from the root filesystem tarball into `<userData>\runtime\wsl` | only to enable WSL when it is off |
+| Linux | the host; the system `bwrap`, else the root filesystem's own `bwrap` through its dynamic loader | none, unless unprivileged user namespaces are blocked |
+
+`sidecar/cpg_runner/runtime.py` holds the three transports, `sandbox.py` the
+bubblewrap command. The guest keeps its state in `/var/lib/cpg` (macOS,
+Windows) or `<userData>/runtime/state` (Linux): extracted root filesystems by
+checksum, conda environments by tool id, the shared package cache, and the
+pidfiles that cancel runs. The first install downloads the root filesystem from
+the portal (`/api/v1/runner/runtime-rootfs/<arch>`); quitting the app stops the
+VM or distro. Inputs outside the shared folders are copied into the run folder;
+an output folder or database outside them is refused.
 
 ## Run it in development
 
@@ -49,7 +74,8 @@ Useful overrides:
 |---|---|---|
 | `CPG_RUNNER_DEV_UI_PORT` | `5174` | vite port |
 | `CPG_RUNNER_DEV_PACK` | unset | pack to import and open at startup |
-| `CPG_RUNNER_PORTAL_URL` | `http://127.0.0.1:8000` | where the runtime image comes from |
+| `CPG_RUNNER_PORTAL_URL` | `http://127.0.0.1:8000` | where tools and the Linux runtime come from |
+| `CPG_RUNNER_LIMACTL` | `runner/vendor/lima/bin/limactl` | the `limactl` the sidecar drives (macOS); `dev.sh` stages it |
 
 Electron's binary is downloaded the first time (`bunx electron --version` does
 it). The sidecar is assembled into `sidecar/build/cpg-runner-<platform>/` by
@@ -74,8 +100,9 @@ environment ignored, and the bytecode cache kept in the app's data directory
 electron/          main.ts (window, pack import, one sidecar per tool) and preload.ts
 renderer/          the UI: tool list, tool page, run page; `@` points at frontend/src
 sidecar/           FastAPI app (cpg_runner/), build-sidecar.sh, python.lock, tests
-runtime/           Dockerfile and build.sh for the shared runtime image
-scripts/           dev.sh, build-apps.sh
+runtime/           Dockerfile and build.sh for the Linux root filesystem (and the 1.0.x Docker image)
+lima/              lima.lock: the Lima release bundled into macOS apps
+scripts/           dev.sh, build-apps.sh, stage-lima.sh
 ```
 
 The renderer deliberately reuses portal code — `ToolRunForm`, `StatusBadge`,
@@ -96,10 +123,10 @@ drawn.
 ## What a run leaves behind
 
 Each run owns one folder in the output folder, `<output folder>/<tool>-<timestamp>/`,
-and works inside its `.cpg_work/` (`work` and `tmp` bind-mounted there; each
-chosen input file is mounted read-only as `/inputs/<name>` and linked into the
-work folder as `<name>`, like the portal's sandbox — the user's own file, never
-a copy. On Windows it is mounted as `/work/<name>` instead, with no link).
+and works inside its `.cpg_work/` (`work` and `tmp` bound there; each chosen
+input file is bound read-only as `/inputs/<name>` and linked into the work
+folder as `<name>`, like the portal's sandbox — the user's own file, never a
+copy, unless the Linux runtime cannot see it).
 The folder keeps the run's provenance at its top level and what the tool
 produced in `results/`, so it describes itself after the app is gone:
 
@@ -127,7 +154,7 @@ bash runner/sidecar/build-sidecar.sh --target linux-x64 --smoke   # one platform
 cd runner && bunx tsc --noEmit -p tsconfig.json
 bash runner/scripts/build-apps.sh mac-arm64    # needs signing secrets; --allow-unsigned for a local check
 bash runner/scripts/check-release-version.sh runner-1.0.3   # release tag must equal package.json's version
-bash runner/runtime/build.sh                   # Docker runtime images
+bash runner/runtime/build.sh                   # root filesystems + 1.0.x Docker images (needs Docker)
 ```
 
 A packaged app talks to the portal named by `CPG_RUNNER_DEFAULT_PORTAL_URL` at
