@@ -1,10 +1,12 @@
 import asyncio
+import uuid
 
 from sqlmodel import Session
 
+import app.tasks
 from app.conda import CondaEnvManger
 from app.core.config import settings
-from app.models import Run, RunStatus, Tool, ToolStatus
+from app.models import File, Run, RunStatus, Tool, ToolStatus
 from app.tasks import install_tool, run_tool, update_tool
 from tests.utils.user import create_random_user
 from tests.utils.utils import random_lower_string
@@ -185,6 +187,64 @@ def test_run_tool_follows_undecodable_and_overlong_output(
     assert lines[0] == "bad \ufffd byte"
     assert "".join(lines[1:-1]) == "x" * 200000
     assert lines[-1] == "done"
+
+
+def test_run_tool_fails_the_run_when_finishing_it_cannot_be_saved(
+    db: Session, monkeypatch, tmp_path
+) -> None:
+    """A database error while saving the finished run marks it failed; it
+    must not leave the run `running` for good, holding its CPUs."""
+    monkeypatch.setattr(settings, "SANDBOX_ENABLED", False)
+    monkeypatch.setattr(settings, "TMP_PATH", str(tmp_path))
+    monkeypatch.setattr(settings, "RUN_METRICS_INTERVAL", 0)
+
+    async def fake_broadcast(*args, **kwargs):  # noqa: ANN002, ANN003, ARG001
+        return None
+
+    async def fake_dispatch(session) -> list:  # noqa: ARG001
+        return []
+
+    real_record_run = app.tasks.record_run
+    calls: list[str] = []
+
+    def failing_once(session: Session, run: Run):  # noqa: ANN202
+        calls.append(str(run.status))
+        if len(calls) == 1:
+            # Breaks the commit that sets the run's final status, like the
+            # stats row that overflowed INTEGER did.
+            session.add(File(name="x", file_type="txt", owner_id=uuid.uuid4()))
+            return None
+        return real_record_run(session, run)
+
+    monkeypatch.setattr("app.wsmanager.manager.broadcast", fake_broadcast)
+    monkeypatch.setattr("app.tasks.dispatch_pending_runs", fake_dispatch)
+    monkeypatch.setattr("app.tasks.record_run", failing_once)
+
+    owner = create_random_user(db)
+    tool = Tool(
+        name=f"tool-{random_lower_string()}",
+        command="echo hello",
+        enabled=True,
+        status=ToolStatus.installed,
+    )
+    db.add(tool)
+    db.commit()
+    run = Run(
+        status=RunStatus.pending,
+        command="echo done",
+        params={},
+        tool_id=tool.id,
+        owner_id=owner.id,
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+
+    assert asyncio.run(run_tool(run.id, run.command, session=db)) is False
+    db.refresh(run)
+    assert calls == ["completed", "failed"]
+    assert run.status == RunStatus.failed
+    assert "An unexpected error occurred" in run.stdout
 
 
 def test_install_tool_refuses_an_environment_breaking_the_policy(

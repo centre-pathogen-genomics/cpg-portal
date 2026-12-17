@@ -1138,7 +1138,11 @@ class RunRecord(SQLModel, table=True):
         default_factory=dict, sa_column=Column(JSON)
     )
     n_input_files: int = Field(default=0, nullable=False)
-    input_bytes: int | None = Field(default=None, nullable=True)
+    # BIGINT, like File.size: a plain int binds as INTEGER, and a run's inputs
+    # pass 2 GiB.
+    input_bytes: int | None = Field(
+        default=None, sa_column=Column(BigInteger(), nullable=True)
+    )
     input_file_types: list[str] | None = Field(
         default_factory=list, sa_column=Column(JSON)
     )

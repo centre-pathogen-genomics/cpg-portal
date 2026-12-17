@@ -169,7 +169,7 @@ def test_facts_omit_sensitive_and_live_fields(db: Session) -> None:
     input_file = File(
         name="reads.fastq",
         file_type="fastq",
-        size=2048,
+        size=3_000_000_000,
         owner_id=owner.id,
     )
     db.add(input_file)
@@ -204,9 +204,9 @@ def test_facts_omit_sensitive_and_live_fields(db: Session) -> None:
 
     assert facts.param_keys == ["reads", "secret"]
     assert facts.n_input_files == 1
-    assert facts.input_bytes == 2048
+    assert facts.input_bytes == 3_000_000_000
     assert facts.input_file_types == ["fastq"]
-    assert facts.input_files[0].size == 2048
+    assert facts.input_files[0].size == 3_000_000_000
     for forbidden in ("params", "stdout", "command", "notes", "metrics", "files"):
         assert forbidden not in dumped
     assert "value" not in str(dumped["param_keys"])

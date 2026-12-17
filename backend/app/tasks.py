@@ -684,6 +684,10 @@ async def run_tool(
         update_run(session, run, RunStatus.failed, "Run directory already exists")
         return False
     except Exception as e:
+        # A failed flush leaves the session unusable until it is rolled back;
+        # without this, marking the run failed raises too and the run stays
+        # `running` forever, holding its CPUs.
+        session.rollback()
         update_run(session, run, RunStatus.failed, f"An unexpected error occurred: {e}")
         return False
     finally:
