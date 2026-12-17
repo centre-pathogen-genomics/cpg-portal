@@ -39,6 +39,8 @@ def _artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     runtime.mkdir()
     (runtime / f"{ARCH}.tar").write_bytes(b"image")
     (runtime / f"{ARCH}.tar.sha256").write_text(SHA + "\n")
+    (runtime / f"{ARCH}.rootfs.tar.gz").write_bytes(b"rootfs")
+    (runtime / f"{ARCH}.rootfs.tar.gz.sha256").write_text(SHA.upper() + "\n")
     monkeypatch.setattr(settings, "RUNNER_ARTIFACTS_PATH", str(tmp_path))
     monkeypatch.setattr(settings, "RUNNER_PUBLIC_BASE_URL", "")
     return tmp_path
@@ -271,8 +273,15 @@ def test_pack_holds_configuration_only(
     assert tool_config["tool"]["post_install"] is None
     assert tool_config["tool"]["min_cpus"] == 1
 
+    assert runner_config["schema_version"] == 2
     assert runner_config["platform"] == "mac-arm64"
     assert runner_config["docker_arch"] == ARCH
+    assert runner_config["runtime"] == {
+        "arch": ARCH,
+        "tag": settings.RUNNER_ROOTFS_TAG,
+        "url": f"http://testserver/api/v1/runner/runtime-rootfs/{ARCH}",
+        "sha256": SHA,
+    }
     assert runner_config["tool_name"] == tool.name
     # A tool that says nothing about the network is offline.
     assert runner_config["network"] == "none"
@@ -284,6 +293,8 @@ def test_pack_holds_configuration_only(
 
     assert "python=3.11" in environment
     assert "CPG Runner pack" in readme
+    assert "Linux runtime" in readme
+    assert "Docker" not in readme
 
 
 def test_pack_carries_reference_data_definitions(
@@ -489,6 +500,10 @@ def test_pack_uses_the_configured_public_base_url(
         runner_config["runtime_image"]["url"]
         == f"https://portal.example.org/api/v1/runner/runtime-image/{ARCH}"
     )
+    assert (
+        runner_config["runtime"]["url"]
+        == f"https://portal.example.org/api/v1/runner/runtime-rootfs/{ARCH}"
+    )
 
 
 def test_pack_rejects_an_unknown_platform(
@@ -508,13 +523,48 @@ def test_pack_reports_an_unconfigured_runtime(
     superuser_token_headers: dict[str, str],
     _artifacts: Path,
 ) -> None:
-    (_artifacts / "runtime" / f"{ARCH}.tar.sha256").unlink()
+    (_artifacts / "runtime" / f"{ARCH}.rootfs.tar.gz.sha256").unlink()
     tool = _create_tool(db=db, name=_tool_name("packsha"), conda_env=None)
 
     response = _pack(client, headers=superuser_token_headers, name=tool.name)
 
     assert response.status_code == 503
     assert response.json()["detail"] == "Runner artifacts are not configured"
+
+
+def test_pack_without_legacy_checksum_still_serves_rootfs(
+    client: TestClient,
+    db: Session,
+    superuser_token_headers: dict[str, str],
+    _artifacts: Path,
+) -> None:
+    (_artifacts / "runtime" / f"{ARCH}.tar.sha256").unlink()
+    tool = _create_tool(db=db, name=_tool_name("packrootfs"), conda_env=None)
+
+    response = _pack(client, headers=superuser_token_headers, name=tool.name)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["runner"]["runtime"]["sha256"] == SHA
+    assert "runtime_image" not in response.json()["runner"]
+
+
+@pytest.mark.parametrize("platform", ["mac-x64", "win-x64", "linux-x64"])
+def test_pack_maps_other_platforms_to_amd64(
+    client: TestClient,
+    db: Session,
+    superuser_token_headers: dict[str, str],
+    _artifacts: Path,
+    platform: str,
+) -> None:
+    (_artifacts / "runtime" / "linux-amd64.rootfs.tar.gz.sha256").write_text(SHA)
+    tool = _create_tool(db=db, name=_tool_name("packamd"), conda_env=None)
+
+    response = _pack(
+        client, headers=superuser_token_headers, name=tool.name, platform=platform
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["runner"]["runtime"]["arch"] == "linux-amd64"
 
 
 def test_pack_is_available_to_anonymous_visitors(
@@ -542,6 +592,34 @@ def test_pack_of_an_unknown_tool_is_404(
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Tool not found"
+
+
+def test_runtime_rootfs_is_served(client: TestClient, _artifacts: Path) -> None:
+    response = client.get(f"/api/v1/runner/runtime-rootfs/{ARCH}")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/gzip"
+    assert response.content == b"rootfs"
+    assert response.headers["x-checksum-sha256"] == SHA
+    assert f"cpg-runner-rootfs-{ARCH}.tar.gz" in response.headers["content-disposition"]
+
+
+def test_runtime_rootfs_without_checksum_is_served(
+    client: TestClient, _artifacts: Path
+) -> None:
+    (_artifacts / "runtime" / f"{ARCH}.rootfs.tar.gz.sha256").unlink()
+    response = client.get(f"/api/v1/runner/runtime-rootfs/{ARCH}")
+    assert response.status_code == 200
+    assert "x-checksum-sha256" not in response.headers
+
+
+@pytest.mark.parametrize("arch", ["linux-riscv64", "linux-amd64"])
+def test_runtime_rootfs_unknown_or_missing_is_404(
+    client: TestClient, _artifacts: Path, arch: str
+) -> None:
+    response = client.get(f"/api/v1/runner/runtime-rootfs/{arch}")
+    assert response.status_code == 404
+    assert response.json()["detail"] == f"Runtime rootfs not available for {arch}"
 
 
 def test_runtime_image_is_served(

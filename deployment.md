@@ -347,26 +347,28 @@ their conda environment fail at runtime; add them to
 
 ## Local Runner (desktop app)
 
-`Run locally` on a tool page downloads that tool's pack, which runs the tool in
-Docker on the visitor's own machine instead of on the worker. The download is
+`Run locally` on a tool page downloads that tool's pack, which runs the tool on
+the visitor's own machine instead of on the worker, in a Linux runtime the app
+brings itself (no Docker): a Lima VM on macOS, a WSL 2 distro on Windows, and
+bubblewrap directly on Linux. The download is
 split in two so that the application is paid for once and shared by every tool;
 the app itself comes from `Local Runner` in the menu, next to `About`, a page
 that explains the flow and offers every platform:
 
 * the **app**, one per host platform (macOS Apple silicon and Intel, Windows and
-  Linux), roughly 140 MB, containing Electron, the renderer and the Python
-  sidecar;
+  Linux), roughly 140 MB (190 MB on macOS, which bundles Lima's `limactl`),
+  containing Electron, the renderer and the Python sidecar;
 * a **tool pack**, one per tool, a single JSON document of a few kilobytes with
-  `tool.json`, `runner.json` (the platform, the Docker architecture and the
-  runtime image URL and checksum), `environment.yml` when the tool has a conda
-  environment, and a README.
+  `tool.json`, `runner.json` (the platform and the Linux runtime's architecture,
+  URL and checksum), `environment.yml` when the tool has a conda environment,
+  and a README.
 
 The visitor downloads the app once; every later tool is a pack they double-click
 (or drop on the app, or import from the tool list). The app keeps the imported
 tools under its own data directory — on macOS
 `~/Library/Application Support/cpg-runner/tools/<tool id>/` — and starts one
 sidecar per tool when that tool is opened. Nothing but the two downloads ever
-leaves the machine, and the downloads carry no credentials: the runtime image,
+leaves the machine, and the downloads carry no credentials: the Linux runtime,
 the app and the pack are all public, and a pack is the tool's configuration,
 which the portal already shows.
 
@@ -392,15 +394,22 @@ backend container, which compose mounts read-only from `RUNNER_ARTIFACTS_DIR`
   pack. It is built in memory from the tool's configuration; no app archive is
   copied or rewritten, which is also why a macOS signature never has to survive
   an append.
-* `GET /api/v1/runner/runtime-image/<arch>` serves the Docker image the app loads
-  before its first run (`linux-arm64` or `linux-amd64`). It is public and
-  contains no secrets.
+* `GET /api/v1/runner/runtime-rootfs/<arch>` serves the Linux root filesystem
+  the app extracts before its first run (`linux-arm64` or `linux-amd64`), with
+  its checksum in `X-Checksum-SHA256`. It is public and contains no secrets.
+* `GET /api/v1/runner/runtime-image/<arch>` serves the same runtime as a Docker
+  image for 1.0.x apps, which still run tools in Docker. Packs carry it as
+  `runtime_image` only while its checksum file exists.
 
 The artifact directory layout is:
 
 ```
-runtime/linux-arm64.tar          docker save output, tagged cpg-runner-runtime:1
-runtime/linux-arm64.tar.sha256   lowercase hex, one line, no filename
+runtime/linux-arm64.rootfs.tar.gz          docker export of the runtime image, gzipped
+runtime/linux-arm64.rootfs.tar.gz.sha256   lowercase hex, one line, no filename
+runtime/linux-amd64.rootfs.tar.gz
+runtime/linux-amd64.rootfs.tar.gz.sha256
+runtime/linux-arm64.tar          docker save output for 1.0.x apps
+runtime/linux-arm64.tar.sha256
 runtime/linux-amd64.tar
 runtime/linux-amd64.tar.sha256
 apps/mac-arm64.zip               signed and notarized electron-builder output
@@ -409,12 +418,14 @@ apps/win-x64.zip
 apps/linux-x64.zip
 ```
 
-`RUNNER_RUNTIME_TAG` (`cpg-runner-runtime:1` by default) is the tag written into
-a bundle. Bump it whenever the image changes, so existing installs download the
-new one instead of using the copy they already have.
+An app keys its extracted runtime by the archive's checksum, so a new runtime
+reaches existing installs as soon as a newly downloaded pack names it.
+`RUNNER_ROOTFS_TAG` (`cpg-runner-rootfs:1`) is only a display name.
+`RUNNER_RUNTIME_TAG` (`cpg-runner-runtime:1`) is the tag 1.0.x apps load the
+Docker image under; bump it when that image changes.
 
-`RUNNER_PUBLIC_BASE_URL` is the origin written into `runner.json` as the image
-URL and into the URLs the `/runner/app/<platform>/latest` manifest hands out.
+`RUNNER_PUBLIC_BASE_URL` is the origin written into `runner.json` as the runtime
+URLs and into the URLs the `/runner/app/<platform>/latest` manifest hands out.
 Leave it empty when the backend sees the proxy's `X-Forwarded-Proto` and
 `X-Forwarded-Host` headers, which it does behind the bundled Traefik; set it to
 something like `https://portal.example.org` when a proxy strips them, otherwise
@@ -426,13 +437,13 @@ blocks the app download as mixed content: the manifest names an `http://` URL,
 whose redirect to HTTPS an HTTPS page is not allowed to follow.
 
 Until the artifacts exist, the pack download fails with
-`Runner artifacts are not configured` (503), since it reads the runtime image's
+`Runner artifacts are not configured` (503), since it reads the root filesystem's
 checksum; an app archive that was never built makes the `Local Runner` page say
 that platform's build is not published, because `GET /runner/app/<platform>`
 answers 404 `App not available for <platform>`. Build them once per release:
 
 ```
-bash runner/runtime/build.sh                     # runtime/linux-{arm64,amd64}.tar
+bash runner/runtime/build.sh                     # runtime/linux-{arm64,amd64}.{rootfs.tar.gz,tar}
 # Each app must be built on its own OS: the Python sidecar cannot be
 # cross-compiled, and a macOS binary shipped in a Linux app fails at startup
 # with `Syntax error: "(" unexpected`. build-apps.sh refuses a platform for
@@ -460,8 +471,8 @@ certificate, so SmartScreen may warn on first start; Linux builds are not
 signed.
 
 `.github/workflows/runner-release.yml` runs this on every published release: it
-builds the four platforms on matching runners, builds both runtime images with
-QEMU on `ubuntu-22.04`, and attaches the archives to the release. The runtime is
+builds the four platforms on matching runners, builds both runtimes with QEMU
+on `ubuntu-22.04`, and attaches the archives to the release. The runtime is
 only rebuilt when `runner/runtime/` changed since the previous runner release;
 otherwise that release's runtime archives are attached again
 (`runner/scripts/reuse-release-runtime.sh`). A rebuild is not reproducible, and
@@ -504,20 +515,38 @@ no restart is needed. Pass `--dir` when the compose volume points elsewhere.
 Manual workflow runs are not release assets, so this script only handles
 published releases; their archives have to be downloaded from the Actions run.
 
-What the app does on the visitor's machine is deliberately unprivileged. On
-first start it checks Docker Desktop (macOS and Windows) or Docker Engine
-(Linux), the daemon, and on Windows whether WSL 2 is there. It can start an
-installed Docker Desktop, and install it with `brew install --cask docker` on
-macOS or `winget` on Windows. Everything else - installing WSL, adding a user to
-the `docker` group, starting the daemon on Linux - is printed as a command to
-run, with the upstream documentation link, because it needs administrator rights
-that an app should not ask for behind the visitor's back.
+What the app does on the visitor's machine is deliberately unprivileged, and it
+needs no Docker. A tool runs in the runtime's root filesystem under bubblewrap:
+read-only system, its inputs read-only at `/inputs`, its conda environment at
+`/conda/<tool id>`, databases under `/data`, no network unless the run allows
+it. Where that Linux comes from depends on the OS:
+
+* **macOS 13 or later**: the app bundles Lima and creates its own small VM
+  (Virtualization.framework, Ubuntu 24.04 minimal cloud image) under its data
+  directory, sharing the home folder and `/Volumes`. No admin rights. Quitting
+  the app stops the VM.
+* **Windows**: the app imports the root filesystem as its own WSL 2 distro,
+  `cpg-runner`. When WSL itself is off, the app offers to enable it, which asks
+  for administrator approval once and needs a restart; that is the only step
+  needing admin rights.
+* **Linux**: the tool runs on the host. It uses the system `bwrap` or the one in
+  the root filesystem; if the distribution blocks unprivileged user namespaces
+  (Ubuntu 23.10 or later without a `bwrap` profile), the app says which
+  `sysctl` to change.
+
+A run is not capped at its CPU count, unlike Docker's `--cpus`: the count is
+what the tool's command is told to use. Runs still end when the app quits.
 
 A tool that reads the reference database (`/DB`) is not runnable locally and the
 bundle README says so. A tool's own "Network access" setting travels in its
 pack: *No internet access* runs the app's per-run network switch off the first
 time the tool is installed, *Internet access* runs it on, and *Portal default*
 leaves the app's own choice alone. New tools are offline by default.
+
+Tools added with a 1.x app carry a pack without the Linux runtime. A 2.x app
+fetches the same tool and version from the portal again at startup; a tool the
+portal no longer offers says to remove it and add it again. Docker images and
+volumes a 1.x app left behind are not removed; delete them in Docker Desktop.
 
 ## Signup Protection (Cloudflare Turnstile)
 

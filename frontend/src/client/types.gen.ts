@@ -5437,6 +5437,34 @@ export type RunnerReadPreviousAppResponses = {
     200: unknown;
 };
 
+export type RunnerReadRuntimeRootfsData = {
+    body?: never;
+    path: {
+        /**
+         * Arch
+         */
+        arch: string;
+    };
+    query?: never;
+    url: '/api/v1/runner/runtime-rootfs/{arch}';
+};
+
+export type RunnerReadRuntimeRootfsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RunnerReadRuntimeRootfsError = RunnerReadRuntimeRootfsErrors[keyof RunnerReadRuntimeRootfsErrors];
+
+export type RunnerReadRuntimeRootfsResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
 export type RunnerReadRuntimeImageData = {
     body?: never;
     path: {

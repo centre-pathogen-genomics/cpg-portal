@@ -16,12 +16,10 @@ from app.core.urls import public_base_url
 
 router = PermissionAPIRouter(resource="runner")
 
-# Architectures a runtime image is built for, named the way Docker names an
-# architecture after `docker save`, and the way a pack asks for one.
+# Architectures supported by both runtime archive formats.
 RUNTIME_ARCHES = {"linux-arm64", "linux-amd64"}
 
-# Host platforms an app is built for. Each run runs the Docker image of the
-# architecture next to it.
+# Host platforms an app is built for and their Linux runtime architectures.
 PLATFORM_IMAGE_ARCH = {
     "mac-arm64": "linux-arm64",
     "mac-x64": "linux-amd64",
@@ -29,7 +27,7 @@ PLATFORM_IMAGE_ARCH = {
     "linux-x64": "linux-amd64",
 }
 APP_PLATFORMS = tuple(PLATFORM_IMAGE_ARCH)
-# Sent with the runtime image: the archive's sha256, in lowercase hex.
+# Sent with a runtime archive: its sha256, in lowercase hex.
 RUNTIME_SHA256_HEADER = "X-Checksum-SHA256"
 
 
@@ -132,6 +130,27 @@ def read_previous_app(platform: str) -> FileResponse:
         path,
         media_type="application/zip",
         filename=f"cpg-runner-{platform}-previous.zip",
+    )
+
+
+@router.get("/runtime-rootfs/{arch}", public=True)
+def read_runtime_rootfs(arch: str) -> FileResponse:
+    """Download the Linux root filesystem used by the desktop runner."""
+    detail = f"Runtime rootfs not available for {arch}"
+    if arch not in RUNTIME_ARCHES:
+        raise HTTPException(status_code=404, detail=detail)
+    path = Path(settings.RUNNER_ARTIFACTS_PATH) / "runtime" / f"{arch}.rootfs.tar.gz"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail=detail)
+    headers: dict[str, str] = {}
+    checksum = path.with_name(f"{arch}.rootfs.tar.gz.sha256")
+    if checksum.is_file():
+        headers[RUNTIME_SHA256_HEADER] = checksum.read_text().strip().lower()
+    return FileResponse(
+        path,
+        media_type="application/gzip",
+        filename=f"cpg-runner-rootfs-{arch}.tar.gz",
+        headers=headers,
     )
 
 

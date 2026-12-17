@@ -626,9 +626,7 @@ def detach_tool_database(
     return Message(message=f"Database `{name}` detached from the tool")
 
 
-# The desktop app is built per host OS and CPU, and every build carries one
-# Docker image. A Windows or Intel machine runs the amd64 image, the same one a
-# Linux host runs. The router that serves the app owns the platform list.
+# The router that serves the app owns the platform-to-runtime architecture map.
 PACK_PLATFORMS = tuple(PLATFORM_IMAGE_ARCH)
 
 # A tool pack is one JSON document holding the files the app keeps for a tool.
@@ -638,7 +636,7 @@ PACK_MEDIA_TYPE = "application/json"
 
 PACK_README_TEMPLATE = """CPG Runner pack for {name} {version}
 Open this file with CPG Runner, or drop it on the window, to add the tool.
-The first run downloads the tool's runtime image and builds its environment,
+The first run downloads the Linux runtime and builds the tool's environment,
 which can take a few minutes. Input files stay on this computer; outputs go to
 the folder chosen in Run settings.
 Tools that read the portal reference database (/DB) are not supported.
@@ -796,32 +794,39 @@ def download_runner_pack(
     if not isinstance(tool, ToolPublic):
         tool = ToolPublic.model_validate(tool)
     docker_arch = PLATFORM_IMAGE_ARCH[platform]
-    runtime_sha = (
-        Path(settings.RUNNER_ARTIFACTS_PATH) / "runtime" / f"{docker_arch}.tar.sha256"
-    )
-    if not runtime_sha.is_file():
+    runtime_dir = Path(settings.RUNNER_ARTIFACTS_PATH) / "runtime"
+    rootfs_sha = runtime_dir / f"{docker_arch}.rootfs.tar.gz.sha256"
+    if not rootfs_sha.is_file():
         raise HTTPException(
             status_code=503, detail="Runner artifacts are not configured"
         )
 
+    base_url = public_base_url(request)
+    runner = {
+        "schema_version": 2,
+        "platform": platform,
+        "docker_arch": docker_arch,
+        "runtime": {
+            "arch": docker_arch,
+            "tag": settings.RUNNER_ROOTFS_TAG,
+            "url": f"{base_url}/api/v1/runner/runtime-rootfs/{docker_arch}",
+            "sha256": rootfs_sha.read_text().strip().lower(),
+        },
+        "tool_name": tool.name,
+        "network": str(tool.network),
+    }
+    image_sha = runtime_dir / f"{docker_arch}.tar.sha256"
+    if image_sha.is_file():
+        runner["runtime_image"] = {
+            "tag": settings.RUNNER_RUNTIME_TAG,
+            "url": f"{base_url}/api/v1/runner/runtime-image/{docker_arch}",
+            "sha256": image_sha.read_text().strip().lower(),
+        }
+
     pack = {
         "schema_version": 1,
         "tool": _pack_tool_config(tool),
-        "runner": {
-            "schema_version": 1,
-            "platform": platform,
-            "docker_arch": docker_arch,
-            "runtime_image": {
-                "tag": settings.RUNNER_RUNTIME_TAG,
-                "url": f"{public_base_url(request)}"
-                f"/api/v1/runner/runtime-image/{docker_arch}",
-                "sha256": runtime_sha.read_text().strip(),
-            },
-            "tool_name": tool.name,
-            # What the tool's runs may reach; the app seeds its per-run
-            # network choice from this.
-            "network": str(tool.network),
-        },
+        "runner": runner,
         "environment_yml": _pack_environment(tool),
         "data": _pack_data(session, tool),
         "readme": PACK_README_TEMPLATE.format(
